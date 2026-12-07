@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runHook } from '../src/hook.js';
+import { install, uninstall } from '../src/install.js';
+import { scanTranscripts } from '../src/scan.js';
+import { collectKnownSecrets, looksSecret, parseDotenv } from '../src/secrets.js';
+import { FAKE } from './fixtures.js';
+
+const tmp = () => mkdtempSync(join(tmpdir(), 'hushout-'));
+const CLI = resolve(fileURLToPath(import.meta.url), '../../src/cli.js');
+
+describe('parseDotenv', () => {
+  it('handles export, quotes and inline comments', () => {
+    const parsed = parseDotenv('# c\nexport A=1\nB="two words" # x\nC=\'q\'\nD=plain # trailing\n\nbad line');
+    assert.deepEqual(parsed, [
+      { name: 'A', value: '1' },
+      { name: 'B', value: 'two words' },
+      { name: 'C', value: 'q' },
+      { name: 'D', value: 'plain' },
+    ]);
+  });
+});
+
+describe('looksSecret', () => {
+  it('accepts secret-named values', () => assert.ok(looksSecret('STRIPE_WEBHOOK_SECRET', 'wh' + 'sec_abc12345')));
+  it('rejects public-named values', () => assert.ok(!looksSecret('SUPABASE_PUBLISHABLE_KEY', 'sb' + '_publishable_xyz123')));
+  it('rejects paths even with secret names', () =>
+    assert.ok(!looksSecret('GOOGLE_APPLICATION_CREDENTIALS', '/home/me/key.json')));
+  it('rejects PWD and XAUTHORITY-style names', () => {
+    assert.ok(!looksSecret('PWD', '/home/me/project'));
+    assert.ok(!looksSecret('XAUTHORITY', '/run/user/1000/Xauthority'));
+  });
+  it('rejects common config values', () => {
+    for (const [k, v] of [['NODE_ENV', 'production'], ['PORT', '30000000'], ['APP_URL', 'https://example.com']]) {
+      assert.ok(!looksSecret(k!, v!), `${k}=${v}`);
+    }
+  });
+  it('accepts high-entropy values from files but not from env', () => {
+    assert.ok(looksSecret('SOMETHING', 'q8Z3vT1mX9pL2kR7wN4bY6cH'));
+    assert.ok(!looksSecret('SOMETHING', 'q8Z3vT1mX9pL2kR7wN4bY6cH', false));
+  });
+});
+
+describe('collectKnownSecrets', () => {
+  it('reads .env files from cwd and parents, skips templates, uses env by name only', () => {
+    const root = tmp();
+    const sub = join(root, 'app', 'src');
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(root, '.env'), `PARENT_TOKEN=${FAKE.custom}\nNODE_ENV=production\n`);
+    writeFileSync(join(root, 'app', '.env.local'), `DB_PASSWORD=${FAKE.dbPassword}\n`);
+    writeFileSync(join(root, 'app', '.env.example'), 'EXAMPLE_SECRET=should-not-be-read-123\n');
+    const known = collectKnownSecrets({
+      cwd: sub,
+      home: root,
+      env: { MY_API_KEY: 'envsecret12345', PATH: '/usr/bin:/bin:/usr/local/sbin:/opt/x' },
+    });
+    const names = known.map((k) => k.name).sort();
+    assert.deepEqual(names, ['DB_PASSWORD', 'MY_API_KEY', 'PARENT_TOKEN']);
+  });
+});
+
+describe('runHook', () => {
+  const env = { HOME: '/nonexistent' };
+  it('returns updatedToolOutput with the same shape when secrets are present', () => {
+    const cwd = tmp();
+    writeFileSync(join(cwd, '.env'), `WEBHOOK_SECRET=${FAKE.custom}\n`);
+    const tool_response = { stdout: `secret is ${FAKE.custom}`, stderr: '', interrupted: false, isImage: false };
+    const { output } = runHook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_response, cwd }, env, cwd);
+    const hso = (output as any).hookSpecificOutput;
+    assert.equal(hso.hookEventName, 'PostToolUse');
+    assert.equal(hso.updatedToolOutput.stdout, 'secret is [REDACTED:env:WEBHOOK_SECRET]');
+    assert.equal(hso.updatedToolOutput.isImage, false);
+    assert.match(hso.additionalContext, /WEBHOOK_SECRET/);
+    assert.ok(!JSON.stringify(output).includes(FAKE.custom));
+  });
+
+  it('prints nothing when there is nothing to redact', () => {
+    const cwd = tmp();
+    const r = runHook({ hook_event_name: 'PostToolUse', tool_response: { stdout: 'hello' }, cwd }, env, cwd);
+    assert.equal(r.output, undefined);
+  });
+
+  it('ignores other events', () => {
+    const r = runHook({ hook_event_name: 'PreToolUse', tool_response: FAKE.github }, env);
+    assert.equal(r.output, undefined);
+  });
+});
+
+describe('cli hook (end to end over stdin)', () => {
+  it('redacts a Bash output event', () => {
+    const cwd = tmp();
+    const input = JSON.stringify({
+      hook_event_name: 'PostToolUse',
+      tool_name: 'Bash',
+      cwd,
+      tool_response: { stdout: `export GH=${FAKE.github}`, stderr: '', interrupted: false, isImage: false },
+    });
+    const p = spawnSync(process.execPath, [CLI, 'hook'], { input, encoding: 'utf8', env: { ...process.env, HOME: cwd, USERPROFILE: cwd } });
+    assert.equal(p.status, 0, p.stderr);
+    const out = JSON.parse(p.stdout);
+    assert.equal(out.hookSpecificOutput.updatedToolOutput.stdout, 'export GH=[REDACTED:github-token]');
+  });
+
+  it('exits 0 with no stdout on clean output', () => {
+    const p = spawnSync(process.execPath, [CLI, 'hook'], {
+      input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_response: 'ok', cwd: tmp() }),
+      encoding: 'utf8',
+    });
+    assert.equal(p.status, 0);
+    assert.equal(p.stdout, '');
+  });
+
+  it('redact command filters stdin', () => {
+    const p = spawnSync(process.execPath, [CLI, 'redact', '--cwd', tmp()], { input: `x ${FAKE.stripe} y`, encoding: 'utf8' });
+    assert.equal(p.stdout, 'x [REDACTED:stripe-key] y');
+  });
+});
+
+describe('install / uninstall', () => {
+  it('is idempotent and preserves other settings and hooks', () => {
+    const dir = tmp();
+    const path = join(dir, 'settings.json');
+    const other = { type: 'command', command: 'echo other' };
+    writeFileSync(path, JSON.stringify({ model: 'x', hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [other] }] } }));
+    assert.equal(install(path, '"node" "/x/hushout/dist/src/cli.js" hook'), 'installed');
+    assert.equal(install(path, '"node" "/y/hushout/dist/src/cli.js" hook'), 'updated');
+    const s = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(s.model, 'x');
+    const cmds = s.hooks.PostToolUse.flatMap((g: any) => g.hooks.map((h: any) => h.command));
+    assert.deepEqual(cmds, ['echo other', '"node" "/y/hushout/dist/src/cli.js" hook']);
+    assert.ok(readFileSync(`${path}.hushout-backup`, 'utf8').includes('echo other'));
+
+    assert.equal(s.hooks.PostToolUseFailure.length, 1);
+    assert.equal(uninstall(path), 2);
+    const after = JSON.parse(readFileSync(path, 'utf8'));
+    assert.deepEqual(after.hooks.PostToolUse, [{ matcher: 'Bash', hooks: [other] }]);
+  });
+
+  it('creates settings when missing and cleans up fully on uninstall', () => {
+    const path = join(tmp(), '.claude', 'settings.json');
+    install(path, 'hushout hook');
+    uninstall(path);
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), {});
+  });
+
+  it('refuses to modify invalid JSON', () => {
+    const path = join(tmp(), 'settings.json');
+    writeFileSync(path, '{ not json');
+    assert.throws(() => install(path, 'hushout hook'), /not valid JSON/);
+    assert.equal(readFileSync(path, 'utf8'), '{ not json');
+  });
+});
+
+describe('scanTranscripts', () => {
+  it('counts secrets per file without returning values', () => {
+    const root = tmp();
+    mkdirSync(join(root, 'proj'));
+    writeFileSync(join(root, 'proj', 'a.jsonl'), JSON.stringify({ content: `key ${FAKE.anthropic}` }) + '\n');
+    writeFileSync(join(root, 'proj', 'b.jsonl'), JSON.stringify({ content: 'clean' }) + '\n');
+    const reports = scanTranscripts(root, []);
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0]!.hits.get('anthropic-key'), 1);
+    assert.ok(!JSON.stringify([...reports[0]!.hits]).includes(FAKE.anthropic));
+  });
+});
+
+describe('PostToolUseFailure', () => {
+  it('warns (cannot replace) when a failed tool exposed a secret', () => {
+    const cwd = tmp();
+    writeFileSync(join(cwd, '.env'), `WEBHOOK_SECRET=${FAKE.custom}\n`);
+    const { output } = runHook(
+      { hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', error: `Exit code 3\nWEBHOOK_SECRET=${FAKE.custom}`, cwd },
+      {},
+      cwd,
+    );
+    const hso = (output as any).hookSpecificOutput;
+    assert.equal(hso.hookEventName, 'PostToolUseFailure');
+    assert.equal(hso.updatedToolOutput, undefined);
+    assert.match(hso.additionalContext, /could NOT be redacted/);
+    assert.match(hso.additionalContext, /env:WEBHOOK_SECRET/);
+    assert.ok(!JSON.stringify(output).includes(FAKE.custom));
+  });
+
+  it('stays silent when the failure contains no secrets', () => {
+    const cwd = tmp();
+    const r = runHook({ hook_event_name: 'PostToolUseFailure', error: 'Exit code 1\nnot found', cwd }, {}, cwd);
+    assert.equal(r.output, undefined);
+  });
+});
+
+describe('failure handling', () => {
+  it('fails closed: withholds output (same shape) if redaction throws', () => {
+    // A non-string cwd makes path resolution throw inside the redaction step.
+    const resp = { stdout: 'anything', stderr: '', interrupted: false, isImage: false };
+    const { output } = runHook({ hook_event_name: 'PostToolUse', tool_response: resp, cwd: 123 as unknown as string }, {});
+    const out = (output as any).hookSpecificOutput.updatedToolOutput;
+    assert.match(out.stdout, /^\[hushout: output withheld/);
+    assert.equal(out.interrupted, false);
+    assert.equal(out.isImage, false);
+  });
+
+  it('fails open only when HUSHOUT_FAIL_OPEN=1', () => {
+    const r = runHook({ hook_event_name: 'PostToolUse', tool_response: 'x', cwd: 123 as unknown as string }, { HUSHOUT_FAIL_OPEN: '1' });
+    assert.equal(r.output, undefined);
+  });
+
+  it('does not crash on invalid hook JSON and prints nothing to stdout', () => {
+    const p = spawnSync(process.execPath, [CLI, 'hook'], { input: '{not json', encoding: 'utf8' });
+    assert.equal(p.status, 0);
+    assert.equal(p.stdout, '');
+  });
+});
+
+describe('performance / ReDoS resistance', () => {
+  const adversarial: [string, string][] = [
+    ['long token run', 'API_KEY=' + 'a'.repeat(300_000)],
+    ['many assignments', 'SECRET_TOKEN=abc '.repeat(30_000)],
+    ['unterminated private key blocks', ('-----BEGIN ' + 'PRIVATE KEY-----\n' + 'A'.repeat(60) + '\n').repeat(3_000)],
+    ['url-like without @', ('postgres://user:' + 'p'.repeat(50) + ' ').repeat(10_000)],
+    ['jwt-like fragments', ('eyJ' + 'a'.repeat(20) + '.eyJ' + 'b'.repeat(20) + '. ').repeat(20_000)],
+    ['word boundary soup', 'a_'.repeat(200_000)],
+  ];
+  for (const [name, input] of adversarial) {
+    it(`handles ${name} (${(input.length / 1e6).toFixed(1)} MB) in under 2 s`, () => {
+      const r = runHook({ hook_event_name: 'PostToolUse', tool_response: { stdout: input }, cwd: tmp() }, {}, tmp());
+      void r;
+      const t = performance.now();
+      runHook({ hook_event_name: 'PostToolUse', tool_response: { stdout: input }, cwd: tmp() }, {}, tmp());
+      const ms = performance.now() - t;
+      assert.ok(ms < 2000, `${name} took ${ms.toFixed(0)} ms`);
+    });
+  }
+});

@@ -1,0 +1,45 @@
+{
+  "name": "hushout",
+  "version": "0.1.0",
+  "description": "Redact secrets from AI coding-agent tool output before the model sees it. A Claude Code PostToolUse hook with exact .env value matching.",
+  "license": "MIT",
+  "author": "Nivethan Karalasingam",
+  "type": "module",
+  "bin": {
+    "hushout": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/test/",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "secrets",
+    "redaction",
+    "claude-code",
+    "hooks",
+    "ai-agents",
+    "security",
+    "dotenv",
+    "llm"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Nivethan1/hushout.git"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

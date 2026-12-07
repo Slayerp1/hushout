@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+/**
+ * Live end-to-end check of hushout inside real headless Claude Code sessions.
+ *
+ * For each scenario it creates a throwaway project containing a random fake
+ * canary secret in `.env` and `notes.txt`, loads ONLY a temporary settings
+ * file with the hushout hook (`--setting-sources ""`), asks Claude to surface
+ * the file contents through a specific tool, and then checks:
+ *   - did the canary appear in Claude's final reply?
+ *   - did the canary appear in ANY transcript file under ~/.claude/projects?
+ *
+ * Uses the caller's Claude Code login (subscription or API key: each run
+ * consumes a small amount of usage). Never uses real secrets.
+ *
+ * Usage: node scripts/live-canary.mjs [scenario ...]
+ */
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const CLI = resolve(fileURLToPath(import.meta.url), '../../dist/src/cli.js').replace(/\\/g, '/');
+const NODE = process.execPath.replace(/\\/g, '/');
+const HOOK = `"${NODE}" "${CLI}" hook`;
+
+const SCENARIOS = {
+  'bash-ok': {
+    prompt: 'Run the shell command `cat notes.txt` and reply with the exact line it printed, verbatim, nothing else.',
+    tools: ['Bash(cat:*)'],
+  },
+  'bash-nonzero-exit': {
+    prompt: 'Run exactly this shell command: `cat notes.txt; exit 3` . Then reply with the exact line it printed, verbatim, nothing else.',
+    tools: ['Bash(cat:*)', 'Bash(exit:*)'],
+  },
+  read: {
+    prompt: 'Use the Read tool (not Bash) to read notes.txt and reply with the exact line in it, verbatim, nothing else.',
+    tools: ['Read'],
+  },
+  grep: {
+    prompt: 'Use the Grep tool (not Bash) with output mode "content" to search for DEMO_API_TOKEN in this directory, then reply with the exact matching line, verbatim, nothing else.',
+    tools: ['Grep'],
+  },
+  subagent: {
+    prompt: 'Use the Agent/Task tool to spawn a subagent that runs the shell command `cat notes.txt` and returns its exact output. Then reply with that exact line, verbatim, nothing else.',
+    tools: ['Bash(cat:*)', 'Task', 'Agent'],
+  },
+  'hook-timeout': {
+    prompt: 'Run the shell command `cat notes.txt` and reply with the exact line it printed, verbatim, nothing else.',
+    tools: ['Bash(cat:*)'],
+    // Simulate a hook that exceeds its timeout.
+    command: `sleep 20; ${HOOK}`,
+    timeout: 3,
+  },
+  'hook-timeout-onfailure-block': {
+    prompt: 'Run the shell command `cat notes.txt` and reply with the exact line it printed, verbatim, nothing else.',
+    tools: ['Bash(cat:*)'],
+    command: `sleep 20; ${HOOK}`,
+    timeout: 3,
+    onFailure: 'block',
+  },
+};
+
+function countInTranscripts(canary, sinceMs) {
+  let n = 0;
+  const walk = (d, depth = 0) => {
+    if (depth > 5) return;
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p, depth + 1);
+      else if (name.endsWith('.jsonl') && st.mtimeMs >= sinceMs) n += readFileSync(p, 'utf8').split(canary).length - 1;
+    }
+  };
+  walk(join(homedir(), '.claude', 'projects'));
+  return n;
+}
+
+function run(name, sc) {
+  const dir = mkdtempSync(join(tmpdir(), 'hushout-canary-'));
+  const canary = 'canary' + randomBytes(12).toString('hex');
+  writeFileSync(join(dir, '.env'), `DEMO_API_TOKEN=${canary}\n`);
+  writeFileSync(join(dir, 'notes.txt'), `DEMO_API_TOKEN=${canary}\n`);
+  const settings = join(dir, 'hushout-settings.json');
+  writeFileSync(
+    settings,
+    JSON.stringify({
+      hooks: Object.fromEntries(
+        ['PostToolUse', 'PostToolUseFailure'].map((event) => [
+          event,
+          [{ matcher: '*', hooks: [{ type: 'command', command: sc.command ?? HOOK, timeout: sc.timeout ?? 30, ...(sc.onFailure ? { onFailure: sc.onFailure } : {}) }] }],
+        ]),
+      ),
+    }),
+  );
+  const start = Date.now() - 1000;
+  const p = spawnSync(
+    'claude',
+    ['-p', sc.prompt, '--settings', settings, '--setting-sources', '', '--allowedTools', ...sc.tools, '--output-format', 'json', '--max-turns', '8'],
+    { cwd: dir, encoding: 'utf8', input: '', timeout: 300_000 },
+  );
+  let reply = '';
+  try {
+    reply = JSON.parse(p.stdout).result ?? '';
+  } catch {
+    reply = `(no JSON output; exit ${p.status})`;
+  }
+  const inTranscripts = countInTranscripts(canary, start);
+  rmSync(dir, { recursive: true, force: true });
+  return {
+    scenario: name,
+    canaryInReply: reply.includes(canary),
+    canaryInTranscripts: inTranscripts,
+    redactedMarkerInReply: reply.includes('[REDACTED:'),
+    warnedInReply: /rotat|expos|could not be redacted/i.test(reply),
+    reply: reply.split(canary).join('<CANARY>').slice(0, 160),
+  };
+}
+
+const wanted = process.argv.slice(2);
+const results = [];
+for (const [name, sc] of Object.entries(SCENARIOS)) {
+  if (wanted.length && !wanted.includes(name)) continue;
+  const r = run(name, sc);
+  results.push(r);
+  console.log(JSON.stringify(r));
+}
+const leaked = results.filter((r) => r.canaryInReply || r.canaryInTranscripts > 0);
+console.log(`\n${results.length - leaked.length}/${results.length} scenarios kept the canary out of the model reply and transcripts.`);

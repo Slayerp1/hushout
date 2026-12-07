@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0]: 2026-12-07
+
+### Added
+- `hushout hook`: Claude Code PostToolUse hook that redacts secrets in tool output via `updatedToolOutput`, preserving the output shape.
+- Exact-value matching from `.env*` files (cwd and parents), `~/.npmrc`, `~/.pypirc` and secret-named environment variables.
+- 15 credential-format rules, with a placeholder filter and a false-positive test suite.
+- `hushout install` / `uninstall`: idempotent settings.json management with backup.
+- `hushout scan`: read-only transcript audit (counts only).
+- `hushout redact`: stdin filter.
+- `PostToolUseFailure` hook: warns the model (and asks it to tell the user to rotate) when a failed tool call exposed a secret. Claude Code
+  does not allow replacing failed-call output.
+- `scripts/live-canary.mjs`: live end-to-end verification against headless Claude Code (dev only, not published).
+
+### Security
+- Fails closed on internal errors. ReDoS-resistance tests (adversarial inputs up to 1 MB). Install refuses shell metacharacters in paths.
