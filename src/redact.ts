@@ -40,7 +40,7 @@ function applyRule(text: string, rule: Rule, hits: Hits): string {
 export const MIN_BASE64_SOURCE = 8;
 
 /**
- * Other spellings of a known value that tools print: URL-encoded (connection strings, logs; both the
+ * Other spellings of a known value that tools print: JSON-escaped, URL-encoded (connection strings, logs; both the
  * `encodeURIComponent` and the stricter RFC 3986 form) and base64/base64url (Kubernetes secrets, `| base64`).
  */
 export function encodedForms(value: string): string[] {
@@ -48,6 +48,8 @@ export function encodedForms(value: string): string[] {
   const url = encodeURIComponent(value);
   forms.add(url);
   forms.add(url.replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()));
+  // As it appears inside a JSON string (`docker inspect`, config files): quotes, backslashes and newlines escaped.
+  forms.add(JSON.stringify(value).slice(1, -1));
   if (value.length >= MIN_BASE64_SOURCE) {
     const bytes = Buffer.from(value, 'utf8');
     forms.add(bytes.toString('base64'));

@@ -23,3 +23,11 @@ export const FAKE = {
   custom: 'whsec' + '_' + mix(30), // a webhook secret with no known pattern
   dbPassword: 'Tr0ub4dor' + '&3horse',
 };
+
+/** A PGP private key block and a PEM key cut off before its END line (`head -4 id_rsa`). */
+export const FAKE_KEYS = {
+  pgp:
+    '-----BEGIN PGP ' + 'PRIVATE KEY BLOCK-----\nComment: test\n\n' + mix(64) + '\n' + mix(60) + '\n=abcd\n-----END PGP ' +
+    'PRIVATE KEY BLOCK-----',
+  truncatedPem: '-----BEGIN RSA ' + 'PRIVATE KEY-----\n' + mix(64) + '\n' + mix(64) + '\n' + mix(32),
+};

@@ -21,8 +21,10 @@ export function isEncodedCredentialPair(b64) {
 }
 export const RULES = [
     {
+        // PEM and PGP private keys. A key cut off before its END line (`head -5 id_rsa`, truncated output) is redacted
+        // from the BEGIN line through its body lines. The body never crosses another BEGIN line, which keeps this linear.
         id: 'private-key',
-        re: /(?<s>-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )?PRIVATE KEY-----)/dg,
+        re: /(?<s>-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:[A-Z0-9]+ )?PRIVATE KEY(?: BLOCK)?-----|(?:\s+(?:[A-Za-z0-9+/=]{16,}|(?:Proc-Type|DEK-Info|Version|Comment):[^\r\n]*))+))/dg,
     },
     { id: 'anthropic-key', re: /(?<s>\bsk-ant-[A-Za-z0-9_-]{20,})/dg },
     { id: 'openai-key', re: /(?<s>\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,})/dg },
@@ -40,7 +42,9 @@ export const RULES = [
     { id: 'npm-token', re: /(?<s>\bnpm_[A-Za-z0-9]{36})/dg },
     { id: 'supabase-secret-key', re: /(?<s>\bsb_secret_[A-Za-z0-9_-]{20,})/dg },
     // JWTs: Supabase service_role keys are JWTs. Anon JWTs are public, but redacting them is harmless.
-    { id: 'jwt', re: /(?<s>\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,})/dg },
+    // A lookbehind instead of \b: a match can only start at the beginning of a token run, so input like
+    // `eyJ-eyJ-eyJ-…` costs linear time, not quadratic (test: "worst-case inputs stay fast").
+    { id: 'jwt', re: /(?<![A-Za-z0-9_-])(?<s>eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,})/dg },
     {
         // `Authorization: Basic <base64(user:password)>` (curl -v, logs) and Docker config.json `"auth": "<base64>"`
         id: 'basic-auth',
@@ -50,11 +54,14 @@ export const RULES = [
     {
         // scheme://user:PASSWORD@host: redact only the password
         id: 'url-password',
-        re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@'"]+:(?<s>[^\s@'"/]{3,})@[^\s'"]+/dgi,
+        // Lookbehind (not \b) so a scheme can't restart inside a run like `a-b-c-…` (linear worst case).
+        re: /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:/@'"]+:(?<s>[^\s@'"/]{3,})@[^\s'"]+/dgi,
     },
     {
-        // KEY=VALUE / key: "value" where the key name says it is secret and the value looks like a credential
+        // KEY=VALUE / key: "value" where the key name says it is secret and the value looks like a credential.
+        // The name is matched atomically (lookahead + backreference) and values are capped at 1024 characters,
+        // so crafted input can't make this quadratic.
         id: 'secret-assignment',
-        re: /\b[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY)[A-Za-z0-9_]*["']?\s*[:=]\s*["']?(?<s>(?=[A-Za-z0-9_\-+/=.]*\d)[A-Za-z0-9_\-+/=.]{12,})(?![A-Za-z0-9_\-+/=.@:(])/dgi,
+        re: /(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]*?(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|ACCESS_KEY))(?=(?<name>[A-Za-z0-9_]+))\k<name>["']?\s*[:=]\s*["']?(?<s>(?=[A-Za-z0-9_\-+/=.]{0,1023}\d)[A-Za-z0-9_\-+/=.]{12,1024})(?![A-Za-z0-9_\-+/=.@:(])/dgi,
     },
 ];
