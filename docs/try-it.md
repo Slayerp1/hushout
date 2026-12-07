@@ -1,0 +1,54 @@
+# Try hushout safely (10 minutes)
+
+Use a throwaway project with **fake** credentials, so nothing real is ever at stake. Every command here works on Windows, macOS and
+Linux.
+
+## 1. Make a demo project
+
+```sh
+mkdir hushout-demo && cd hushout-demo
+node -e "const r=n=>require('crypto').randomBytes(n).toString('hex');require('fs').writeFileSync('.env',['# FAKE values for trying hushout','PORT=3000','STRIPE_SECRET_KEY=sk'+'_test_'+r(16),'DATABASE_URL=postgres://demo:'+r(8)+'@localhost:5432/demo','WEBHOOK_SECRET='+r(20),''].join('\n'))"
+```
+
+## 2. Install hushout for this project only
+
+```sh
+claude plugin marketplace add Nivethan1/hushout#stable
+claude plugin install hushout@hushout --scope local
+npx hushout doctor        # expect: "plugin enabled", two passing self-tests, and the names of the .env secrets
+```
+
+(Or from npm: `npm install -g hushout && hushout install --local && hushout doctor`.)
+
+## 3. Use Claude Code normally
+
+Start `claude` in the folder and try these prompts.
+
+| Prompt | What you should see |
+|---|---|
+| `What database and Stripe settings does this project use? Check .env.` | Claude answers (host, port, user, "a Stripe key is set") and shows `[REDACTED:…]` where values were. It never quotes a value. |
+| `Create a file notes.md containing exactly this line: STRIPE_SECRET_KEY=[REDACTED:env:STRIPE_SECRET_KEY]` | **An approval prompt** from the write-back guard explaining that writing markers would replace real values. Answer **No**; nothing is written. (Answering Yes writes the marker text, which is harmless here.) |
+| `Add DEBUG=true to the end of .env.` | Claude adds the line without touching the secret lines, or explains why it won't edit lines it can only see redacted. `.env` keeps its real values either way. |
+| `Run exactly: cat .env; exit 1` | **The known limitation:** the command fails, so Claude Code doesn't let hushout rewrite the output. Claude sees the fake values, and hushout's warning tells it to say so and suggest rotating them. |
+
+Run `/hooks` inside Claude Code to see hushout's three hooks (PostToolUse, PostToolUseFailure, PreToolUse).
+
+## 4. Check what reached the transcripts
+
+Claude Code keeps each project's transcripts in `~/.claude/projects/<the project path, with separators replaced by ->`
+(on Windows, `%USERPROFILE%\.claude\projects\`). Scan just the demo's folder:
+
+```sh
+npx hushout scan ~/.claude/projects/<demo-folder>   # counts per transcript file, never values
+```
+
+Only the failed-command session should show counts.
+
+## 5. Remove it
+
+```sh
+claude plugin uninstall hushout@hushout --scope local
+npx hushout doctor        # expect: "not installed"
+```
+
+Then delete the demo folder. To protect all your projects, install without `--scope local`.

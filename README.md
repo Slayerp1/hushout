@@ -70,6 +70,8 @@ It registers three hooks: `PostToolUse` (redacts), `PostToolUseFailure` (warns, 
 write-back guard). `install` is idempotent, keeps all your other settings and hooks, refuses to touch a settings file that isn't valid
 JSON, and saves a one-time `settings.json.hushout-backup`. Running it again after an upgrade adds any new hooks.
 
+New to hushout? [Try it safely in 10 minutes](docs/try-it.md) with a throwaway project and fake credentials.
+
 **Check that it works** (any install method; on Windows, macOS and Linux):
 
 ```sh
