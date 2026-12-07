@@ -34,7 +34,7 @@ The model is also told (via `additionalContext`) that the markers are intentiona
 
 ## Install
 
-Requires Node.js 20+ and Claude Code.
+Requires Node.js 22+ and Claude Code.
 
 ```sh
 npm install -g hushout
