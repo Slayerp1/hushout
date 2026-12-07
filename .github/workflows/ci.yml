@@ -32,6 +32,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Committed plugin build matches source
+        if: matrix.os == 'ubuntu-latest'
+        run: git diff --exit-code -- dist/src
+      - name: Validate Claude Code plugin manifests (JSON)
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: for f in .claude-plugin/*.json hooks/hooks.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" && echo "ok $f"; done
       - name: Package contents
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
         run: npm pack --dry-run

@@ -34,7 +34,17 @@ The model is also told (via `additionalContext`) that the markers are intentiona
 
 ## Install
 
-Requires Node.js 22+ and Claude Code.
+Requires Node.js 22+ (on your `PATH`) and Claude Code.
+
+**As a Claude Code plugin** (Claude Code 2.1.275+):
+
+```sh
+claude plugin install hushout --marketplace Nivethan1/hushout
+```
+
+The plugin runs the compiled hook from this repository (`dist/src`, checked in CI against the source). It makes no network calls.
+
+**Or from npm:**
 
 ```sh
 npm install -g hushout

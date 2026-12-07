@@ -1,0 +1,15 @@
+{
+  "name": "hushout",
+  "description": "hushout: a Claude Code hook that redacts secrets from tool output.",
+  "owner": {
+    "name": "Nivethan Karalasingam",
+    "url": "https://github.com/Nivethan1"
+  },
+  "plugins": [
+    {
+      "name": "hushout",
+      "source": "./",
+      "description": "Redacts secrets from successful tool output before Claude sees it; warns when a failed tool call exposed one."
+    }
+  ]
+}

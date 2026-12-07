@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+import { readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readStdin, runHook } from './hook.js';
+import { install, uninstall } from './install.js';
+import { createRedactor, summarize } from './redact.js';
+import { scanTranscripts } from './scan.js';
+import { collectKnownSecrets } from './secrets.js';
+const HELP = `hushout: redact secrets from AI coding-agent tool output
+
+Usage:
+  hushout install [--user|--project|--local] [--settings <file>]
+      Add the PostToolUse hook to Claude Code settings (default: --user, ~/.claude/settings.json).
+  hushout uninstall [--user|--project|--local] [--settings <file>]
+      Remove the hook. Other settings are left untouched.
+  hushout hook
+      Hook entry point. Reads the hook event JSON on stdin (used by Claude Code).
+  hushout redact [--cwd <dir>]
+      Redact stdin to stdout using the same rules. Handy for testing or piping logs.
+  hushout scan [<dir>]
+      Read-only: count secrets already stored in agent transcripts (default ~/.claude/projects).
+      Prints rule names and counts, never values.
+  hushout --version | --help
+`;
+function arg(args, name) {
+    const i = args.indexOf(name);
+    return i >= 0 ? args[i + 1] : undefined;
+}
+function settingsPath(args) {
+    const explicit = arg(args, '--settings');
+    if (explicit)
+        return resolve(explicit);
+    if (args.includes('--project'))
+        return resolve('.claude', 'settings.json');
+    if (args.includes('--local'))
+        return resolve('.claude', 'settings.local.json');
+    return join(homedir(), '.claude', 'settings.json');
+}
+/** Command written into settings.json: absolute node + absolute cli path, forward slashes for any shell. */
+function hookCommand() {
+    const cli = realpathSync(fileURLToPath(import.meta.url)).replace(/\\/g, '/');
+    const node = process.execPath.replace(/\\/g, '/');
+    // The command runs through a shell. Refuse paths that could break out of double quotes.
+    for (const p of [node, cli]) {
+        if (/["`$\\!\r\n]/.test(p)) {
+            throw new Error(`install path contains shell metacharacters (${p}); pass --command explicitly`);
+        }
+    }
+    return `"${node}" "${cli}" hook`;
+}
+function version() {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    return pkg.version;
+}
+async function main(argv) {
+    const [cmd, ...args] = argv;
+    switch (cmd) {
+        case 'hook': {
+            const raw = await readStdin();
+            let input;
+            try {
+                input = JSON.parse(raw);
+            }
+            catch {
+                process.stderr.write('hushout: hook input was not valid JSON; nothing redacted\n');
+                return 0;
+            }
+            const { output } = runHook(input);
+            if (output)
+                process.stdout.write(JSON.stringify(output));
+            return 0;
+        }
+        case 'install': {
+            const path = settingsPath(args);
+            const result = install(path, arg(args, '--command') ?? hookCommand());
+            console.log(`hushout: ${result} PostToolUse hook in ${path}`);
+            console.log('Restart Claude Code (or run /hooks) to load it.');
+            return 0;
+        }
+        case 'uninstall': {
+            const path = settingsPath(args);
+            const n = uninstall(path);
+            console.log(n ? `hushout: removed ${n} hook(s) from ${path}` : `hushout: no hushout hook found in ${path}`);
+            return 0;
+        }
+        case 'redact': {
+            const hits = new Map();
+            const known = collectKnownSecrets({ cwd: arg(args, '--cwd') ?? process.cwd() });
+            process.stdout.write(createRedactor(known).string(await readStdin(), hits));
+            if (hits.size)
+                process.stderr.write(`hushout: redacted ${summarize(hits)}\n`);
+            return 0;
+        }
+        case 'scan': {
+            const root = resolve(args[0] ?? join(homedir(), '.claude', 'projects'));
+            const known = collectKnownSecrets({ cwd: process.cwd() });
+            const reports = scanTranscripts(root, known);
+            if (!reports.length) {
+                console.log(`hushout: no secrets found in transcripts under ${root}`);
+                return 0;
+            }
+            let total = 0;
+            for (const r of reports) {
+                const n = [...r.hits.values()].reduce((a, b) => a + b, 0);
+                total += n;
+                console.log(`${r.file}\n  ${summarize(r.hits)}`);
+            }
+            console.log(`\nhushout: ${total} secret occurrence(s) in ${reports.length} transcript file(s).`);
+            console.log('Rotate any real credential listed above; deleting a transcript does not un-send it.');
+            return 1;
+        }
+        case '--version':
+        case '-v':
+            console.log(version());
+            return 0;
+        case undefined:
+        case '--help':
+        case '-h':
+            console.log(HELP);
+            return 0;
+        default:
+            console.error(`hushout: unknown command "${cmd}"\n\n${HELP}`);
+            return 2;
+    }
+}
+main(process.argv.slice(2)).then(
+// exitCode, not exit(): exit() can truncate large piped stdout writes on POSIX.
+(code) => {
+    process.exitCode = code;
+}, (err) => {
+    console.error(`hushout: ${err.message}`);
+    process.exitCode = 1;
+});

@@ -24,6 +24,9 @@ import { fileURLToPath } from 'node:url';
 const CLI = resolve(fileURLToPath(import.meta.url), '../../dist/src/cli.js').replace(/\\/g, '/');
 const NODE = process.execPath.replace(/\\/g, '/');
 const HOOK = `"${NODE}" "${CLI}" hook`;
+const REPO = resolve(fileURLToPath(import.meta.url), '../..');
+// HUSHOUT_CANARY_PLUGIN=1: load hushout as a Claude Code plugin (--plugin-dir) instead of settings hooks.
+const PLUGIN_MODE = process.env.HUSHOUT_CANARY_PLUGIN === '1';
 
 const SCENARIOS = {
   'bash-ok': {
@@ -85,7 +88,7 @@ function run(name, sc) {
   const settings = join(dir, 'hushout-settings.json');
   writeFileSync(
     settings,
-    JSON.stringify({
+    PLUGIN_MODE ? '{}' : JSON.stringify({
       hooks: Object.fromEntries(
         ['PostToolUse', 'PostToolUseFailure'].map((event) => [
           event,
@@ -97,7 +100,7 @@ function run(name, sc) {
   const start = Date.now() - 1000;
   const p = spawnSync(
     'claude',
-    ['-p', sc.prompt, '--settings', settings, '--setting-sources', '', '--allowedTools', ...sc.tools, '--output-format', 'json', '--max-turns', '8'],
+    ['-p', sc.prompt, '--settings', settings, '--setting-sources', '', ...(PLUGIN_MODE ? ['--plugin-dir', REPO] : []), '--allowedTools', ...sc.tools, '--output-format', 'json', '--max-turns', '8'],
     { cwd: dir, encoding: 'utf8', input: '', timeout: 300_000 },
   );
   let reply = '';
@@ -122,6 +125,7 @@ const wanted = process.argv.slice(2);
 const results = [];
 for (const [name, sc] of Object.entries(SCENARIOS)) {
   if (wanted.length && !wanted.includes(name)) continue;
+  if (PLUGIN_MODE && sc.command) continue; // custom-command scenarios only apply to settings hooks
   const r = run(name, sc);
   results.push(r);
   console.log(JSON.stringify(r));

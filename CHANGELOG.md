@@ -5,6 +5,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1]: 2026-12-07
+
+### Added
+- Claude Code plugin packaging: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `hooks/hooks.json`. Install with
+  `claude plugin install hushout --marketplace Nivethan1/hushout`. The plugin declares no network hosts.
+- Compiled `dist/src` is committed for the plugin; CI fails if it drifts from `src/`.
+
+### Changed
+- Requires Node.js 22+ (Node 20 is end-of-life). CI covers Node 22, 24 and 26 on Linux, Windows and macOS.
+- README lists Prismor under related projects.
+
 ## [0.1.0]: 2026-12-07
 
 ### Added

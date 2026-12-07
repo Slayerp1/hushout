@@ -1,5 +1,6 @@
 node_modules/
-dist/
+# dist/src is committed: the Claude Code plugin runs it directly (CI verifies it matches src/).
+dist/test/
 *.tgz
 .env
 .env.*

@@ -1,0 +1,155 @@
+/**
+ * Collects the *exact* secret values present on this machine so they can be
+ * redacted even when they don't match any known pattern (custom tokens,
+ * database passwords, webhook secrets, ...).
+ *
+ * Sources:
+ *  - `.env*` files in the working directory and up to MAX_PARENT_DEPTH parents
+ *  - `~/.npmrc` auth tokens, `~/.pypirc` passwords
+ *  - environment variables of the hook process (inherited from the agent)
+ *
+ * Only values that look secret are kept: either the variable name says so
+ * (KEY, TOKEN, SECRET, PASSWORD, ...) or the value is long and high-entropy.
+ * This keeps `NODE_ENV=production` or `PORT=3000` from being redacted everywhere.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+const MAX_PARENT_DEPTH = 6;
+const MIN_LENGTH = 8;
+const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|DSN|DATABASE_URL|CONNECTION_STRING|(^|_)(PWD|PASS|AUTH)($|_))/i;
+const PUBLIC_NAME = /(PUBLIC|PUBLISHABLE|_URL$|_HOST$|_PORT$|_PATH$|_DIR$|_FILE$|_ENV$|_MODE$|_LEVEL$|_ID$)/i;
+const ENV_FILE = /^\.env(\..+)?$/;
+const TEMPLATE_FILE = /\.(example|sample|template|dist|defaults?)$/i;
+/** Shannon entropy in bits per character. */
+export function entropy(s) {
+    const counts = new Map();
+    for (const ch of s)
+        counts.set(ch, (counts.get(ch) ?? 0) + 1);
+    let h = 0;
+    for (const c of counts.values()) {
+        const p = c / s.length;
+        h -= p * Math.log2(p);
+    }
+    return h;
+}
+/** Decide whether a NAME=value pair should be treated as a secret. */
+export function looksSecret(name, value, allowEntropy = true) {
+    if (value.length < MIN_LENGTH)
+        return false;
+    if (/^(true|false|null|undefined|production|development|staging|test|localhost)$/i.test(value))
+        return false;
+    if (/^https?:\/\/[^@\s]+$/i.test(value))
+        return false; // plain URL without credentials
+    if (/^[\d.,:-]+$/.test(value))
+        return false; // numbers, versions, dates, ports
+    if (value.includes(' ') && !SECRET_NAME.test(name))
+        return false; // prose
+    // Paths are never credentials (a *_CREDENTIALS path points at a file; the file is the secret).
+    if (/^([~.]?[/\\]|[A-Za-z]:[/\\])/.test(value))
+        return false;
+    // Dotted identifiers (com.example.app) are not credentials unless the name says so.
+    if (/^[A-Za-z][\w-]*(\.[A-Za-z][\w-]*)+$/.test(value) && !SECRET_NAME.test(name))
+        return false;
+    // Public by name (publishable keys, URLs, hosts). Passwords inside URLs are still caught by the url-password rule.
+    if (PUBLIC_NAME.test(name))
+        return false;
+    if (SECRET_NAME.test(name))
+        return true;
+    return allowEntropy && !value.includes(' ') && value.length >= 20 && entropy(value) >= 3.5;
+}
+/** Minimal dotenv parser: KEY=VALUE, optional `export`, quotes, inline comments. */
+export function parseDotenv(text) {
+    const out = [];
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#'))
+            continue;
+        const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(line);
+        if (!m)
+            continue;
+        const name = m[1];
+        let value = m[2];
+        const q = value[0];
+        if ((q === '"' || q === "'" || q === '`') && value.indexOf(q, 1) > 0) {
+            value = value.slice(1, value.indexOf(q, 1));
+        }
+        else {
+            value = value.replace(/\s+#.*$/, '').trim();
+        }
+        if (value)
+            out.push({ name, value });
+    }
+    return out;
+}
+function readIfFile(path) {
+    try {
+        if (statSync(path).isFile())
+            return readFileSync(path, 'utf8');
+    }
+    catch {
+        /* unreadable or missing */
+    }
+    return undefined;
+}
+/** All `.env*` files (excluding templates) in `dir`. */
+function envFilesIn(dir) {
+    try {
+        return readdirSync(dir)
+            .filter((f) => ENV_FILE.test(f) && !TEMPLATE_FILE.test(f))
+            .map((f) => join(dir, f));
+    }
+    catch {
+        return [];
+    }
+}
+export function collectKnownSecrets(opts) {
+    const home = opts.home ?? homedir();
+    const env = opts.env ?? process.env;
+    const found = [];
+    // 1. .env files from cwd upwards
+    let dir = resolve(opts.cwd);
+    for (let i = 0; i <= MAX_PARENT_DEPTH; i++) {
+        for (const file of envFilesIn(dir)) {
+            const text = readIfFile(file);
+            if (text)
+                found.push(...parseDotenv(text));
+        }
+        const parent = dirname(dir);
+        if (parent === dir)
+            break;
+        dir = parent;
+    }
+    // 2. package-manager credentials in the home directory
+    const npmrc = readIfFile(join(home, '.npmrc'));
+    if (npmrc) {
+        for (const m of npmrc.matchAll(/_(?:authToken|auth|password)\s*=\s*(\S+)/g)) {
+            found.push({ name: 'NPM_AUTH_TOKEN', value: m[1].replace(/^["']|["']$/g, '') });
+        }
+    }
+    const pypirc = readIfFile(join(home, '.pypirc'));
+    if (pypirc) {
+        for (const m of pypirc.matchAll(/^\s*password\s*[:=]\s*(\S+)/gim)) {
+            found.push({ name: 'PYPI_PASSWORD', value: m[1] });
+        }
+    }
+    // 3. environment variables inherited by the hook
+    // Name-based only: entropy would flag PATH-like values.
+    const fromEnv = new Set();
+    for (const [name, value] of Object.entries(env)) {
+        if (value && looksSecret(name, value, false)) {
+            found.push({ name, value });
+            fromEnv.add(value);
+        }
+    }
+    // Keep only secret-looking values, dedupe, longest first so that a secret
+    // containing another secret is replaced as a whole.
+    const seen = new Set();
+    return found
+        .filter((s) => !s.value.startsWith('${') && (fromEnv.has(s.value) || looksSecret(s.name, s.value)))
+        .filter((s) => (seen.has(s.value) ? false : (seen.add(s.value), true)))
+        .sort((a, b) => b.value.length - a.value.length);
+}
+export function fileExists(p) {
+    return existsSync(p);
+}
