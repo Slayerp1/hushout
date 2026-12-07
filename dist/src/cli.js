@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runDoctor } from './doctor.js';
 import { readStdin, runHook } from './hook.js';
 import { install, uninstall } from './install.js';
 import { createRedactor, summarize } from './redact.js';
@@ -11,10 +12,12 @@ import { collectKnownSecrets } from './secrets.js';
 const HELP = `hushout: redact secrets from AI coding-agent tool output
 
 Usage:
+  hushout doctor
+      Check that hushout is installed and working here. Prints names, never secret values.
   hushout install [--user|--project|--local] [--settings <file>]
-      Add the PostToolUse hook to Claude Code settings (default: --user, ~/.claude/settings.json).
+      Add the hooks to Claude Code settings (default: --user, ~/.claude/settings.json).
   hushout uninstall [--user|--project|--local] [--settings <file>]
-      Remove the hook. Other settings are left untouched.
+      Remove the hooks. Other settings are left untouched.
   hushout hook
       Hook entry point. Reads the hook event JSON on stdin (used by Claude Code).
   hushout redact [--cwd <dir>]
@@ -72,11 +75,21 @@ async function main(argv) {
                 process.stdout.write(JSON.stringify(output));
             return 0;
         }
+        case 'doctor': {
+            const cli = realpathSync(fileURLToPath(import.meta.url));
+            const checks = runDoctor({ cwd: process.cwd(), cli });
+            const icon = { ok: 'ok  ', warn: 'warn', fail: 'FAIL' };
+            for (const c of checks)
+                console.log(`[${icon[c.level]}] ${c.message}`);
+            const failed = checks.filter((c) => c.level === 'fail').length;
+            console.log(failed ? `\nhushout doctor: ${failed} problem(s) found.` : '\nhushout doctor: everything looks right.');
+            return failed ? 1 : 0;
+        }
         case 'install': {
             const path = settingsPath(args);
             const result = install(path, arg(args, '--command') ?? hookCommand());
-            console.log(`hushout: ${result} PostToolUse hook in ${path}`);
-            console.log('Restart Claude Code (or run /hooks) to load it.');
+            console.log(`hushout: ${result} hooks in ${path}`);
+            console.log('Restart Claude Code (or run /hooks) to load them, then run `hushout doctor` to check.');
             return 0;
         }
         case 'uninstall': {

@@ -1,5 +1,5 @@
 /**
- * Claude Code PostToolUse hook.
+ * Claude Code hooks: PostToolUse (redact), PostToolUseFailure (warn) and PreToolUse (guard against writing markers back).
  *
  * Reads the hook event JSON from stdin. If the tool output contains secrets,
  * prints a `hookSpecificOutput.updatedToolOutput` with the same shape but the
@@ -10,12 +10,15 @@
  * Failure policy: fail CLOSED. If redaction throws, the output is withheld
  * (every string replaced with a notice) unless HUSHOUT_FAIL_OPEN=1.
  */
+import { readFileSync, statSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { createRedactor, redactDeep, summarize, withholdDeep, type Hits } from './redact.js';
 import { collectKnownSecrets } from './secrets.js';
 
 export interface HookInput {
   hook_event_name?: string;
   tool_name?: string;
+  tool_input?: unknown;
   tool_response?: unknown;
   /** PostToolUseFailure: description of what went wrong (may include the command's output). */
   error?: unknown;
@@ -57,8 +60,71 @@ export interface HookResult {
   hits: Hits;
 }
 
+const MARKER_RE = /\[REDACTED:[A-Za-z0-9:_.-]+\]/g;
+const countMarkers = (s: unknown) => (typeof s === 'string' ? (s.match(MARKER_RE)?.length ?? 0) : 0);
+
+function readExisting(path: unknown, cwd: string | undefined): string {
+  if (typeof path !== 'string') return '';
+  try {
+    const p = isAbsolute(path) ? path : resolve(cwd ?? process.cwd(), path);
+    return statSync(p).size <= 10 * 1024 * 1024 ? readFileSync(p, 'utf8') : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * How many [REDACTED:...] markers a file-writing tool call would ADD. Markers already in the file (or in the text
+ * an edit replaces) don't count, so editing docs or tests that mention markers is not affected.
+ */
+export function addedMarkers(toolName: string | undefined, toolInput: unknown, cwd?: string): number {
+  if (!toolInput || typeof toolInput !== 'object') return 0;
+  const i = toolInput as Record<string, unknown>;
+  switch (toolName) {
+    case 'Write':
+      return countMarkers(i['content']) - countMarkers(readExisting(i['file_path'], cwd));
+    case 'Edit':
+      return countMarkers(i['new_string']) - countMarkers(i['old_string']);
+    case 'MultiEdit':
+      return Array.isArray(i['edits'])
+        ? i['edits'].reduce(
+            (n: number, e: Record<string, unknown>) => n + countMarkers(e?.['new_string']) - countMarkers(e?.['old_string']),
+            0,
+          )
+        : 0;
+    case 'NotebookEdit':
+      return countMarkers(i['new_source']);
+    default:
+      return 0;
+  }
+}
+
+/**
+ * PreToolUse guard: the model only ever saw [REDACTED:...] markers, so if it rewrites a file with them, the real
+ * secret in that file would be replaced by the marker text. Ask the user before such a write instead of letting it
+ * silently destroy a credential.
+ */
+function runWriteGuard(input: HookInput): HookResult {
+  const added = addedMarkers(input.tool_name, input.tool_input, input.cwd);
+  if (added <= 0) return { hits: new Map() };
+  return {
+    hits: new Map(),
+    output: {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason:
+          `hushout: this ${input.tool_name} would write ${added} [REDACTED:...] marker(s) into the file. ` +
+          'Those markers stand for real secret values the model never saw, so writing them would replace the real ' +
+          'values. Approve only if the markers belong in the file (for example, documentation).',
+      },
+    },
+  };
+}
+
 export function runHook(input: HookInput, env: NodeJS.ProcessEnv = process.env, home?: string): HookResult {
   const hits: Hits = new Map();
+  if (input.hook_event_name === 'PreToolUse') return runWriteGuard(input);
   if (input.hook_event_name === 'PostToolUseFailure') return runFailureHook(input, env, home);
   if (input.hook_event_name !== 'PostToolUse' || input.tool_response === undefined) return { hits };
 
@@ -75,7 +141,7 @@ export function runHook(input: HookInput, env: NodeJS.ProcessEnv = process.env, 
           additionalContext:
             `hushout redacted secret values from this ${input.tool_name ?? 'tool'} output (${summarize(hits)}). ` +
             'The [REDACTED:...] markers are intentional. Refer to these values by variable name; do not try to print, ' +
-            'decode or reconstruct them.',
+            'decode or reconstruct them, and never write the markers back into a file (edit only the other lines).',
         },
       },
     };

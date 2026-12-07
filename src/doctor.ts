@@ -1,0 +1,163 @@
+/**
+ * `hushout doctor`: checks that hushout is installed and working, without printing any secret value.
+ *
+ * - Finds hushout in Claude Code settings (user, project, local) as hooks or as the enabled plugin.
+ * - For hooks written by `hushout install`, checks that the node and cli paths still exist
+ *   (a stale path after a Node upgrade makes the hook fail, and a failing hook lets output through).
+ * - Warns when `disableAllHooks` is set.
+ * - Runs the real hook entry point as a child process with a fake token and checks that it comes back redacted.
+ * - Lists the names (never values) of the secret values hushout knows in this directory.
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { EVENTS, MARKER } from './install.js';
+import { collectKnownSecrets } from './secrets.js';
+
+export type Level = 'ok' | 'warn' | 'fail';
+export interface Check {
+  level: Level;
+  message: string;
+}
+
+export interface DoctorOptions {
+  cwd: string;
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  /** Absolute path of the hushout cli.js to self-test. */
+  cli: string;
+}
+
+interface Found {
+  file: string;
+  events: Set<string>;
+  commands: string[];
+  plugin: boolean;
+  hooksDisabled: boolean;
+}
+
+function readSettings(file: string): Record<string, unknown> | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function inspect(file: string): Found | undefined {
+  if (!existsSync(file)) return undefined;
+  const s = readSettings(file);
+  if (!s) return { file, events: new Set(), commands: [], plugin: false, hooksDisabled: false };
+  const events = new Set<string>();
+  const commands: string[] = [];
+  const hooks = (s['hooks'] ?? {}) as Record<string, { hooks?: { command?: unknown }[] }[]>;
+  for (const [event, groups] of Object.entries(hooks)) {
+    for (const g of Array.isArray(groups) ? groups : []) {
+      for (const h of g?.hooks ?? []) {
+        if (typeof h?.command === 'string' && h.command.includes(MARKER) && / hook\b/.test(h.command)) {
+          events.add(event);
+          commands.push(h.command);
+        }
+      }
+    }
+  }
+  const enabled = (s['enabledPlugins'] ?? {}) as Record<string, unknown>;
+  const plugin = Object.entries(enabled).some(([k, v]) => k.split('@')[0] === MARKER && v === true);
+  return { file, events, commands: [...new Set(commands)], plugin, hooksDisabled: s['disableAllHooks'] === true };
+}
+
+/** Quoted absolute paths in a command written by `hushout install`: `"<node>" "<cli>" hook`. */
+function installedPaths(command: string): string[] {
+  const m = /^"([^"]+)" "([^"]+)" hook$/.exec(command.trim());
+  return m ? [m[1]!, m[2]!] : [];
+}
+
+function selfTest(cli: string, cwd: string): Check {
+  // Built at runtime so no token-shaped literal sits in the source.
+  const fake = 'gh' + 'p_' + 'D0ct0rSelfTest'.repeat(3).slice(0, 36);
+  const event = {
+    hook_event_name: 'PostToolUse',
+    tool_name: 'Bash',
+    tool_response: { stdout: `token=${fake}`, stderr: '', interrupted: false, isImage: false },
+    cwd,
+  };
+  const t = performance.now();
+  const r = spawnSync(process.execPath, [cli, 'hook'], { input: JSON.stringify(event), encoding: 'utf8', timeout: 20_000 });
+  const ms = Math.round(performance.now() - t);
+  if (r.status !== 0) return { level: 'fail', message: `self-test: the hook exited with ${r.status ?? r.signal} (${r.stderr.trim()})` };
+  try {
+    const out = JSON.parse(r.stdout).hookSpecificOutput?.updatedToolOutput?.stdout as string;
+    if (out && !out.includes(fake) && out.includes('[REDACTED:github-token]')) {
+      return { level: 'ok', message: `self-test: a fake GitHub token was redacted by the hook (${ms} ms incl. Node startup)` };
+    }
+  } catch {
+    /* fall through */
+  }
+  return { level: 'fail', message: 'self-test: the hook did not redact a fake GitHub token' };
+}
+
+export function runDoctor(opts: DoctorOptions): Check[] {
+  const home = opts.home ?? homedir();
+  const checks: Check[] = [];
+
+  const major = Number(process.versions.node.split('.')[0]);
+  checks.push(
+    major >= 22
+      ? { level: 'ok', message: `Node ${process.versions.node}` }
+      : { level: 'fail', message: `Node ${process.versions.node}: hushout needs Node 22 or newer` },
+  );
+
+  const files = [
+    join(home, '.claude', 'settings.json'),
+    resolve(opts.cwd, '.claude', 'settings.json'),
+    resolve(opts.cwd, '.claude', 'settings.local.json'),
+  ];
+  const found = files.map(inspect).filter((f): f is Found => f !== undefined);
+  let installed = false;
+  for (const f of found) {
+    if (f.hooksDisabled) checks.push({ level: 'fail', message: `${f.file}: disableAllHooks is true, so no hook (hushout included) runs` });
+    if (f.plugin) {
+      installed = true;
+      checks.push({ level: 'ok', message: `${f.file}: hushout plugin enabled` });
+    }
+    if (f.events.size === 0) continue;
+    installed = true;
+    const missing = Object.keys(EVENTS).filter((e) => !f.events.has(e));
+    checks.push(
+      missing.length === 0
+        ? { level: 'ok', message: `${f.file}: hooks installed (${[...f.events].join(', ')})` }
+        : f.events.has('PostToolUse')
+          ? { level: 'warn', message: `${f.file}: missing ${missing.join(', ')}; run \`hushout install\` again to update` }
+          : { level: 'fail', message: `${f.file}: no PostToolUse hook, so nothing is redacted; run \`hushout install\`` },
+    );
+    for (const cmd of f.commands) {
+      const stale = installedPaths(cmd).filter((p) => !existsSync(p));
+      if (stale.length) {
+        checks.push({
+          level: 'fail',
+          message: `${f.file}: the hook points to ${stale.join(' and ')}, which no longer exists; run \`hushout install\` again`,
+        });
+      }
+    }
+  }
+  if (!installed) {
+    checks.push({
+      level: 'fail',
+      message: 'hushout is not installed in Claude Code settings here: run `hushout install`, or install the plugin',
+    });
+  }
+
+  checks.push(selfTest(opts.cli, opts.cwd));
+
+  const known = collectKnownSecrets({ cwd: opts.cwd, home, env: opts.env });
+  const names = [...new Set(known.map((k) => k.name))];
+  checks.push({
+    level: 'ok',
+    message: names.length
+      ? `${names.length} secret value(s) known by exact match here: ${names.slice(0, 15).join(', ')}${names.length > 15 ? ', …' : ''}`
+      : 'no secret values known by exact match here (pattern rules still apply)',
+  });
+  return checks;
+}

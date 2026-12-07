@@ -1,5 +1,5 @@
 /**
- * Claude Code PostToolUse hook.
+ * Claude Code hooks: PostToolUse (redact), PostToolUseFailure (warn) and PreToolUse (guard against writing markers back).
  *
  * Reads the hook event JSON from stdin. If the tool output contains secrets,
  * prints a `hookSpecificOutput.updatedToolOutput` with the same shape but the
@@ -10,6 +10,8 @@
  * Failure policy: fail CLOSED. If redaction throws, the output is withheld
  * (every string replaced with a notice) unless HUSHOUT_FAIL_OPEN=1.
  */
+import { readFileSync, statSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { createRedactor, redactDeep, summarize, withholdDeep } from './redact.js';
 import { collectKnownSecrets } from './secrets.js';
 /**
@@ -41,8 +43,68 @@ function runFailureHook(input, env, home) {
         },
     };
 }
+const MARKER_RE = /\[REDACTED:[A-Za-z0-9:_.-]+\]/g;
+const countMarkers = (s) => (typeof s === 'string' ? (s.match(MARKER_RE)?.length ?? 0) : 0);
+function readExisting(path, cwd) {
+    if (typeof path !== 'string')
+        return '';
+    try {
+        const p = isAbsolute(path) ? path : resolve(cwd ?? process.cwd(), path);
+        return statSync(p).size <= 10 * 1024 * 1024 ? readFileSync(p, 'utf8') : '';
+    }
+    catch {
+        return '';
+    }
+}
+/**
+ * How many [REDACTED:...] markers a file-writing tool call would ADD. Markers already in the file (or in the text
+ * an edit replaces) don't count, so editing docs or tests that mention markers is not affected.
+ */
+export function addedMarkers(toolName, toolInput, cwd) {
+    if (!toolInput || typeof toolInput !== 'object')
+        return 0;
+    const i = toolInput;
+    switch (toolName) {
+        case 'Write':
+            return countMarkers(i['content']) - countMarkers(readExisting(i['file_path'], cwd));
+        case 'Edit':
+            return countMarkers(i['new_string']) - countMarkers(i['old_string']);
+        case 'MultiEdit':
+            return Array.isArray(i['edits'])
+                ? i['edits'].reduce((n, e) => n + countMarkers(e?.['new_string']) - countMarkers(e?.['old_string']), 0)
+                : 0;
+        case 'NotebookEdit':
+            return countMarkers(i['new_source']);
+        default:
+            return 0;
+    }
+}
+/**
+ * PreToolUse guard: the model only ever saw [REDACTED:...] markers, so if it rewrites a file with them, the real
+ * secret in that file would be replaced by the marker text. Ask the user before such a write instead of letting it
+ * silently destroy a credential.
+ */
+function runWriteGuard(input) {
+    const added = addedMarkers(input.tool_name, input.tool_input, input.cwd);
+    if (added <= 0)
+        return { hits: new Map() };
+    return {
+        hits: new Map(),
+        output: {
+            hookSpecificOutput: {
+                hookEventName: 'PreToolUse',
+                permissionDecision: 'ask',
+                permissionDecisionReason: `hushout: this ${input.tool_name} would write ${added} [REDACTED:...] marker(s) into the file. ` +
+                    'Those markers stand for real secret values the model never saw, so writing them would replace the real ' +
+                    'values. Approve only if the markers belong in the file (for example, documentation).',
+            },
+        },
+    };
+}
 export function runHook(input, env = process.env, home) {
     const hits = new Map();
+    if (input.hook_event_name === 'PreToolUse')
+        return runWriteGuard(input);
     if (input.hook_event_name === 'PostToolUseFailure')
         return runFailureHook(input, env, home);
     if (input.hook_event_name !== 'PostToolUse' || input.tool_response === undefined)
@@ -60,7 +122,7 @@ export function runHook(input, env = process.env, home) {
                     updatedToolOutput: redacted,
                     additionalContext: `hushout redacted secret values from this ${input.tool_name ?? 'tool'} output (${summarize(hits)}). ` +
                         'The [REDACTED:...] markers are intentional. Refer to these values by variable name; do not try to print, ' +
-                        'decode or reconstruct them.',
+                        'decode or reconstruct them, and never write the markers back into a file (edit only the other lines).',
                 },
             },
         };

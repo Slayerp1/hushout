@@ -1,5 +1,5 @@
 /**
- * Adds/removes the hushout PostToolUse hook in a Claude Code settings.json.
+ * Adds/removes the hushout hooks in a Claude Code settings.json.
  * Idempotent, preserves all other settings, refuses to touch invalid JSON,
  * and writes a one-time backup next to the file.
  */
@@ -42,11 +42,17 @@ function save(path: string, settings: Settings) {
   writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', 'utf8');
 }
 
-export const EVENTS = ['PostToolUse', 'PostToolUseFailure'] as const;
+/** Events hushout registers, with the tools each applies to and its timeout in seconds. */
+export const EVENTS = {
+  PostToolUse: { matcher: '*', timeout: 30 },
+  PostToolUseFailure: { matcher: '*', timeout: 30 },
+  PreToolUse: { matcher: 'Write|Edit|MultiEdit|NotebookEdit', timeout: 10 },
+} as const;
+const EVENT_NAMES = Object.keys(EVENTS) as (keyof typeof EVENTS)[];
 
 function strip(settings: Settings): number {
   let removed = 0;
-  for (const event of EVENTS) {
+  for (const event of EVENT_NAMES) {
     const groups = settings.hooks?.[event];
     if (!groups) continue;
     for (const g of groups) {
@@ -65,9 +71,10 @@ export function install(path: string, command: string): 'installed' | 'updated' 
   const settings = load(path);
   const existed = strip(settings) > 0;
   settings.hooks ??= {};
-  for (const event of EVENTS) {
+  for (const event of EVENT_NAMES) {
     // Generous timeout: Claude Code discards a timed-out hook's output, which would let the original through.
-    (settings.hooks[event] ??= []).push({ matcher: '*', hooks: [{ type: 'command', command, timeout: 30 }] });
+    const { matcher, timeout } = EVENTS[event];
+    (settings.hooks[event] ??= []).push({ matcher, hooks: [{ type: 'command', command, timeout }] });
   }
   save(path, settings);
   return existed ? 'updated' : 'installed';

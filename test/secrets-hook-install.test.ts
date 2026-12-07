@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runHook } from '../src/hook.js';
+import { addedMarkers, runHook } from '../src/hook.js';
 import { install, uninstall } from '../src/install.js';
 import { scanTranscripts } from '../src/scan.js';
 import { collectKnownSecrets, looksSecret, parseDotenv } from '../src/secrets.js';
@@ -173,7 +173,10 @@ describe('install / uninstall', () => {
     assert.ok(readFileSync(`${path}.hushout-backup`, 'utf8').includes('echo other'));
 
     assert.equal(s.hooks.PostToolUseFailure.length, 1);
-    assert.equal(uninstall(path), 2);
+    assert.deepEqual(s.hooks.PreToolUse, [
+      { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: '"node" "/y/hushout/dist/src/cli.js" hook', timeout: 10 }] },
+    ]);
+    assert.equal(uninstall(path), 3);
     const after = JSON.parse(readFileSync(path, 'utf8'));
     assert.deepEqual(after.hooks.PostToolUse, [{ matcher: 'Bash', hooks: [other] }]);
   });
@@ -272,4 +275,38 @@ describe('performance / ReDoS resistance', () => {
       assert.ok(ms < 2000, `${name} took ${ms.toFixed(0)} ms`);
     });
   }
+});
+
+describe('PreToolUse write guard', () => {
+  const M = '[REDACTED:env:STRIPE_SECRET_KEY]';
+  const guard = (tool_name: string, tool_input: object, cwd?: string) =>
+    runHook({ hook_event_name: 'PreToolUse', tool_name, tool_input, cwd }, {}).output as any;
+
+  it('asks before a Write that would put markers into a file', () => {
+    const out = guard('Write', { file_path: 'x.env', content: `STRIPE_SECRET_KEY=${M}\n` }, tmp());
+    assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'ask');
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /1 \[REDACTED/);
+  });
+
+  it('allows a Write that keeps markers already in the file (docs, tests)', () => {
+    const dir = tmp();
+    writeFileSync(join(dir, 'README.md'), `Output looks like ${M}.\n`);
+    assert.equal(guard('Write', { file_path: 'README.md', content: `Output looks like ${M}. More text.\n` }, dir), undefined);
+    assert.equal(guard('Write', { file_path: join(dir, 'README.md'), content: `x ${M} y\n` }), undefined);
+  });
+
+  it('counts Edit and MultiEdit changes, not the whole file', () => {
+    assert.equal(addedMarkers('Edit', { old_string: `a=${M}`, new_string: `a=${M}\nb=2` }), 0);
+    assert.equal(addedMarkers('Edit', { old_string: 'a=1', new_string: `a=${M}` }), 1);
+    assert.equal(addedMarkers('MultiEdit', { edits: [{ old_string: 'x', new_string: M }, { old_string: M, new_string: 'y' }] }), 0);
+    assert.equal(addedMarkers('NotebookEdit', { new_source: `key = "${M}"` }), 1);
+    assert.equal(addedMarkers('Bash', { command: `echo ${M}` }), 0);
+    assert.equal(addedMarkers('Write', 'not an object'), 0);
+  });
+
+  it('says nothing for ordinary writes', () => {
+    assert.equal(guard('Write', { file_path: 'a.ts', content: 'export const x = 1;\n' }, tmp()), undefined);
+    assert.equal(guard('Edit', { old_string: 'a', new_string: 'b' }), undefined);
+  });
 });
