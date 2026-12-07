@@ -12,3 +12,8 @@ updates:
     groups:
       dev-dependencies:
         patterns: ['*']
+    ignore:
+      # Types must match the oldest supported Node.js (engines: >=22), or code could
+      # compile against APIs that Node 22 doesn't have.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
