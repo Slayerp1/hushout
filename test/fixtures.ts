@@ -5,6 +5,7 @@ const mix = (n: number) => 'Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z'.repeat(4).slice(0, 
 
 export const FAKE = {
   github: 'gh' + 'p_' + mix(36),
+  gitlab: 'gl' + 'pat-' + mix(20),
   githubPat: 'github' + '_pat_' + mix(60),
   anthropic: 'sk-' + 'ant-api03-' + mix(40),
   openai: 'sk-' + 'proj-' + mix(48),

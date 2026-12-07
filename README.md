@@ -24,7 +24,7 @@ GITHUB_TOKEN=ghp_…                 →   GITHUB_TOKEN=[REDACTED:github-token]
 1. **Exact values you actually have.** It reads the `.env*` files in the working directory and its parents (`.env.example` and other
    templates are skipped), `~/.npmrc` auth tokens, `~/.pypirc` passwords, and secret-named environment variables. Any of those values
    is redacted wherever it appears in successful tool output, even custom tokens with no recognisable format.
-2. **Known credential formats:** private keys, Anthropic, OpenAI, GitHub, AWS, Stripe, Slack, Google, npm, Supabase secret keys, JWTs,
+2. **Known credential formats:** private keys, Anthropic, OpenAI, GitHub, GitLab, AWS, Stripe, Slack, Google, npm, Supabase secret keys, JWTs,
    passwords in connection URLs, and `*_SECRET=`/`*_TOKEN=`-style assignments.
 
 Values that are public by name (`*_PUBLISHABLE_KEY`, `*_URL`, `*_HOST`, …) and ordinary config (`NODE_ENV=production`, ports, paths) are
@@ -80,9 +80,14 @@ Measured with `scripts/live-canary.mjs`: real headless Claude Code 2.1.337 sessi
 | Read tool | No, redacted | No |
 | Grep tool (content mode) | No, redacted | No |
 | Subagent runs the Bash command | No, redacted | No |
+| MCP tool returns the secret (local stdio test server) | No, redacted | No |
+| WebFetch of a page containing the secret | No, redacted (see note below) | No |
 | **Bash command exits non-zero** (`cat notes.txt; exit 3`) | **Yes.** hushout adds a warning, and in the test Claude did not repeat the value and advised rotation | **Yes** |
 | **Hook exceeds its timeout** | **Yes**, Claude Code discards a timed-out hook's output | **Yes** |
 | Hook timeout with `"onFailure": "block"` set manually | Claude reported the result as blocked | **Yes** |
+
+**WebFetch note:** Claude Code processes a fetched page with a model *before* the tool result exists, so hushout redacts what
+WebFetch returns, not what that internal step saw. Don't fetch pages that contain your secrets.
 
 Why failures can't be redacted: per the [hooks docs](https://code.claude.com/docs/en/hooks), `updatedToolOutput` exists only on
 `PostToolUse`. The `PostToolUseFailure` event can only add context. hushout installs a 30 s timeout (typical run: under 100 ms) to make

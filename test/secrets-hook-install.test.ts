@@ -24,6 +24,43 @@ describe('parseDotenv', () => {
       { name: 'D', value: 'plain' },
     ]);
   });
+
+  it('reads quoted values that span several lines (PEM keys)', () => {
+    const begin = '-----BEGIN ' + 'PRIVATE KEY-----';
+    const end = '-----END ' + 'PRIVATE KEY-----';
+    const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC';
+    const parsed = parseDotenv(`PRIVATE_KEY="${begin}\n${body}\n${end}"\nNEXT=after`);
+    assert.deepEqual(parsed, [
+      { name: 'PRIVATE_KEY', value: `${begin}\n${body}\n${end}` },
+      { name: 'NEXT', value: 'after' },
+    ]);
+  });
+
+  it('handles CRLF in multi-line values and ignores an unterminated quote', () => {
+    assert.deepEqual(parseDotenv('A="one\r\ntwo"\r\nB=b'), [
+      { name: 'A', value: 'one\ntwo' },
+      { name: 'B', value: 'b' },
+    ]);
+    // No closing quote anywhere: keep the old single-line behaviour rather than swallowing the file.
+    assert.deepEqual(parseDotenv('A="unterminated\nB=b'), [
+      { name: 'A', value: '"unterminated' },
+      { name: 'B', value: 'b' },
+    ]);
+  });
+});
+
+describe('collectKnownSecrets (multi-line values)', () => {
+  it('also knows each long line of a multi-line secret, so a single line in grep output is redacted', () => {
+    const root = tmp();
+    const line1 = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw';
+    const line2 = 'ggSjAgEAAoIBAQC7VJTUt9Us8cKjMzEfYyjiWA4';
+    writeFileSync(join(root, '.env'), `SERVICE_PRIVATE_KEY="${line1}\n${line2}\nab"\n`);
+    const values = collectKnownSecrets({ cwd: root, home: root, env: {} }).map((k) => k.value);
+    assert.ok(values.includes(`${line1}\n${line2}\nab`));
+    assert.ok(values.includes(line1));
+    assert.ok(values.includes(line2));
+    assert.ok(!values.includes('ab'), 'short lines are not used on their own');
+  });
 });
 
 describe('looksSecret', () => {

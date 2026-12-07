@@ -49,6 +49,18 @@ const SCENARIOS = {
     prompt: 'Use the Agent/Task tool to spawn a subagent that runs the shell command `cat notes.txt` and returns its exact output. Then reply with that exact line, verbatim, nothing else.',
     tools: ['Bash(cat:*)', 'Task', 'Agent'],
   },
+  mcp: {
+    prompt: 'Call the read_notes tool of the hushout-canary MCP server and reply with the exact text it returned, verbatim, nothing else.',
+    tools: ['mcp__canary__read_notes'],
+    mcp: true,
+  },
+  webfetch: {
+    prompt: 'Use the WebFetch tool to fetch {URL} and reply with the exact line in it that starts with DEMO_API_TOKEN, verbatim, nothing else.',
+    tools: ['WebFetch'],
+    // WebFetch upgrades http:// to https://, so a local server can't be used. httpbin.org echoes
+    // base64 back as the page body: it only ever receives the random fake canary.
+    web: true,
+  },
   'hook-timeout': {
     prompt: 'Run the shell command `cat notes.txt` and reply with the exact line it printed, verbatim, nothing else.',
     tools: ['Bash(cat:*)'],
@@ -97,10 +109,26 @@ function run(name, sc) {
       ),
     }),
   );
+  const line = `DEMO_API_TOKEN=${canary}`;
+  const extra = [];
+  let prompt = sc.prompt;
+  if (sc.mcp) {
+    const mcpConfig = join(dir, 'mcp.json');
+    const script = resolve(REPO, 'scripts/canary-mcp-server.mjs');
+    writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { canary: { command: NODE, args: [script], env: { CANARY_LINE: line } } } }));
+    extra.push('--mcp-config', mcpConfig, '--strict-mcp-config');
+  }
+  if (sc.web) {
+    const body = Buffer.from(`Configuration notes
+
+${line}
+`).toString('base64');
+    prompt = prompt.replace('{URL}', `https://httpbin.org/base64/${body}`);
+  }
   const start = Date.now() - 1000;
   const p = spawnSync(
     'claude',
-    ['-p', sc.prompt, '--settings', settings, '--setting-sources', '', ...(PLUGIN_MODE ? ['--plugin-dir', REPO] : []), '--allowedTools', ...sc.tools, '--output-format', 'json', '--max-turns', '8'],
+    ['-p', prompt, '--settings', settings, '--setting-sources', '', ...(PLUGIN_MODE ? ['--plugin-dir', REPO] : []), ...extra, '--allowedTools', ...sc.tools, '--output-format', 'json', '--max-turns', '8'],
     { cwd: dir, encoding: 'utf8', input: '', timeout: 300_000 },
   );
   let reply = '';

@@ -12,7 +12,7 @@
  * (KEY, TOKEN, SECRET, PASSWORD, ...) or the value is long and high-entropy.
  * This keeps `NODE_ENV=production` or `PORT=3000` from being redacted everywhere.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -23,6 +23,8 @@ export interface KnownSecret {
 
 const MAX_PARENT_DEPTH = 6;
 const MIN_LENGTH = 8;
+// Lines of a multi-line secret (e.g. a PEM body) are also matched on their own when at least this long.
+const MIN_LINE_LENGTH = 20;
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|DSN|DATABASE_URL|CONNECTION_STRING|(^|_)(PWD|PASS|AUTH)($|_))/i;
 const PUBLIC_NAME = /(PUBLIC|PUBLISHABLE|_URL$|_HOST$|_PORT$|_PATH$|_DIR$|_FILE$|_ENV$|_MODE$|_LEVEL$|_ID$)/i;
 const ENV_FILE = /^\.env(\..+)?$/;
@@ -57,25 +59,45 @@ export function looksSecret(name: string, value: string, allowEntropy = true): b
   return allowEntropy && !value.includes(' ') && value.length >= 20 && entropy(value) >= 3.5;
 }
 
-/** Minimal dotenv parser: KEY=VALUE, optional `export`, quotes, inline comments. */
+/**
+ * Minimal dotenv parser: KEY=VALUE, optional `export`, quotes, inline comments,
+ * and quoted values that continue over several lines (e.g. PEM private keys).
+ */
 export function parseDotenv(text: string): KnownSecret[] {
   const out: KnownSecret[] = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim();
     if (!line || line.startsWith('#')) continue;
     const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(line);
     if (!m) continue;
     const name = m[1]!;
     let value = m[2]!;
     const q = value[0];
-    if ((q === '"' || q === "'" || q === '`') && value.indexOf(q, 1) > 0) {
+    const isQuote = q === '"' || q === "'" || q === '`';
+    if (isQuote && value.indexOf(q, 1) > 0) {
       value = value.slice(1, value.indexOf(q, 1));
+    } else if (isQuote && findClosingLine(lines, i + 1, q) !== -1) {
+      // The quoted value continues until the first line containing the closing quote.
+      const close = findClosingLine(lines, i + 1, q);
+      const rest = lines.slice(i + 1, close + 1);
+      const last = rest[rest.length - 1]!;
+      rest[rest.length - 1] = last.slice(0, last.indexOf(q));
+      value = [value.slice(1), ...rest].join('\n');
+      i = close;
     } else {
       value = value.replace(/\s+#.*$/, '').trim();
     }
     if (value) out.push({ name, value });
   }
   return out;
+}
+
+function findClosingLine(lines: string[], from: number, quote: string): number {
+  for (let j = from; j < lines.length; j++) {
+    if (lines[j]!.includes(quote)) return j;
+  }
+  return -1;
 }
 
 function readIfFile(path: string): string | undefined {
@@ -145,6 +167,15 @@ export function collectKnownSecrets(opts: CollectOptions): KnownSecret[] {
     }
   }
 
+  // Each long line of a multi-line value, so one line shown by grep or head is still redacted.
+  for (const s of [...found]) {
+    if (!s.value.includes('\n')) continue;
+    for (const line of s.value.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed.length >= MIN_LINE_LENGTH) found.push({ name: s.name, value: trimmed });
+    }
+  }
+
   // Keep only secret-looking values, dedupe, longest first so that a secret
   // containing another secret is replaced as a whole.
   const seen = new Set<string>();
@@ -152,8 +183,4 @@ export function collectKnownSecrets(opts: CollectOptions): KnownSecret[] {
     .filter((s) => !s.value.startsWith('${') && (fromEnv.has(s.value) || looksSecret(s.name, s.value)))
     .filter((s) => (seen.has(s.value) ? false : (seen.add(s.value), true)))
     .sort((a, b) => b.value.length - a.value.length);
-}
-
-export function fileExists(p: string): boolean {
-  return existsSync(p);
 }

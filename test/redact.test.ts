@@ -20,6 +20,7 @@ describe('pattern rules', () => {
     ['stripe-key', FAKE.stripe, FAKE.stripe],
     ['slack-token', FAKE.slack, FAKE.slack],
     ['google-api-key', FAKE.google, FAKE.google],
+    ['gitlab-pat', `token: ${FAKE.gitlab}`, FAKE.gitlab],
     ['npm-token', `//registry.npmjs.org/:_authToken=${FAKE.npm}`, FAKE.npm],
     ['supabase-secret-key', FAKE.supabaseSecret, FAKE.supabaseSecret],
     ['jwt', `Authorization: Bearer ${FAKE.jwt}`, FAKE.jwt],
@@ -52,6 +53,7 @@ describe('pattern rules', () => {
 describe('false positives', () => {
   const benign = [
     'NODE_ENV=production',
+    'glpat-short',
     'PORT=3000',
     'const password: string = getPassword()',
     'function getToken(): Promise<string> {',
