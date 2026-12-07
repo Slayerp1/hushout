@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0]: 2026-12-07
+
 ### Added
 - **Experimental:** `hushout install --wrap-secret-commands` redacts the output of *failing* Bash commands that read `.env` files or
   other secret sources. It runs them in a subshell that always succeeds and prints the real exit status, so the output reaches
