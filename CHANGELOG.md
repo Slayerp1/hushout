@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1]: 2026-12-07
+
 ### Added
 - `stable` plugin channel: `claude plugin marketplace add Nivethan1/hushout#stable` installs only released versions. The publish
   workflow fast-forwards `stable` after a release passes CI, the security scans and npm publishing.
