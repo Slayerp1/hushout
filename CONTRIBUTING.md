@@ -37,11 +37,14 @@ echo '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdo
 | `src/rules.ts` | Regexes for known credential formats |
 | `src/secrets.ts` | Finds the *exact* secret values on this machine (`.env*`, `~/.npmrc`, env vars) |
 | `src/redact.ts` | Replaces secrets in any JSON shape, keeping the shape intact |
-| `src/hook.ts` | The Claude Code `PostToolUse` / `PostToolUseFailure` hook |
-| `src/install.ts`, `src/cli.ts` | `hushout install` / `uninstall` / `redact` / `scan` |
+| `src/hook.ts` | The Claude Code hooks: `PostToolUse` (redact), `PostToolUseFailure` (warn), `PreToolUse` (write-back guard) |
+| `src/doctor.ts` | `hushout doctor`: installation checks and self-test |
+| `src/install.ts`, `src/cli.ts` | `hushout install` / `uninstall` / `redact` / `scan` / `doctor` |
 | `dist/src/` | Compiled output, **committed** because the Claude Code plugin runs it. Run `npm run build` and commit it with your change; CI fails if it is stale |
 | `.claude-plugin/`, `hooks/hooks.json` | Plugin and marketplace manifests |
 | `scripts/live-canary.mjs` | Optional live test in real Claude Code sessions (uses your own Claude usage) |
+| `scripts/bench.mjs` | Benchmarks (`npm run build && node scripts/bench.mjs`). Run it before and after any change to rules or redaction, and put both tables in the PR |
+| `docs/architecture.md` | How the pieces fit, and the rules every change must follow (e.g. linear-time regexes) |
 
 ## Your first contribution
 

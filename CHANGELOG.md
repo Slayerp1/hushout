@@ -5,6 +5,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0]: 2026-12-07
+
+### Security
+- **Fixed: crafted tool output could make redaction slow enough to time out the hook**, which lets the original output through.
+  Three rules (`jwt`, `url-password`, `secret-assignment`) and the `private-key` rule took quadratic time on inputs such as
+  `eyJ-eyJ-…` (~7 s for 100 KB; minutes for 1 MB). All rules are now linear-time (≤ ~0.7 s per MB for the slowest known input), and
+  `test/adversarial.test.ts` checks seven worst-case inputs at 512 KB each. Upgrade recommended.
+
+### Added
+- **Write-back guard:** a `PreToolUse` hook on Write, Edit, MultiEdit and NotebookEdit asks for approval when a change would *add*
+  `[REDACTED:…]` markers to a file, so the real secrets in that file aren't overwritten by marker text. Live-tested in Claude Code
+  2.1.337. Plugin users get it automatically; npm users run `hushout install` again to add it.
+- **`hushout doctor`:** checks the installation (settings hooks or the enabled plugin, stale paths, `disableAllHooks`), runs the real
+  hook on a fake token, and lists the names (never values) of known secrets (#13).
+- **More formats:** PGP private key blocks, private keys cut off before their END line (`head -5 id_rsa`), and JSON-escaped forms of
+  known values (quotes, backslashes and newlines as they appear inside JSON).
+- Property tests (random mixed output: planted secrets removed, redaction idempotent, shape preserved), `scripts/bench.mjs` (#16), and
+  docs: [threat model](docs/threat-model.md), [architecture](docs/architecture.md), [benchmarks](docs/benchmarks.md).
+
+### Changed
+- The note to the model now also says never to write the markers back into a file.
+
 ## [0.1.3]: 2026-12-07
 
 ### Added

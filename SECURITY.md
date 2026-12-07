@@ -12,7 +12,8 @@ Expect an acknowledgement within 7 days. This is a volunteer-maintained project 
 
 hushout reduces accidental exposure of secrets to an AI model through tool output. It is not a sandbox and does not protect against a
 malicious agent or prompt injection that deliberately exfiltrates data (e.g. by encoding it or sending it over the network before
-output is produced). See "What it does not do" in the README.
+output is produced). The full threat model, including what Claude Code itself prevents hushout from covering, is in
+[docs/threat-model.md](docs/threat-model.md).
 
 ## Design commitments
 
