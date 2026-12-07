@@ -5,6 +5,8 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+/** Setting that turns on the experimental Bash wrapping (src/wrap.ts). */
+export const WRAP_ENV = 'HUSHOUT_WRAP_SECRET_COMMANDS';
 export const MARKER = 'hushout';
 const isOurs = (h) => typeof h.command === 'string' && h.command.includes(MARKER) && / hook\b/.test(h.command);
 function load(path) {
@@ -58,9 +60,14 @@ function strip(settings) {
     }
     if (settings.hooks && Object.keys(settings.hooks).length === 0)
         delete settings.hooks;
+    if (settings.env?.[WRAP_ENV] === '1') {
+        delete settings.env[WRAP_ENV];
+        if (Object.keys(settings.env).length === 0)
+            delete settings.env;
+    }
     return removed;
 }
-export function install(path, command) {
+export function install(path, command, opts = {}) {
     const settings = load(path);
     const existed = strip(settings) > 0;
     const original = !existed;
@@ -69,6 +76,11 @@ export function install(path, command) {
         // Generous timeout: Claude Code discards a timed-out hook's output, which would let the original through.
         const { matcher, timeout } = EVENTS[event];
         (settings.hooks[event] ??= []).push({ matcher, hooks: [{ type: 'command', command, timeout }] });
+    }
+    if (opts.wrapSecretCommands) {
+        // A separate Bash group, so users who don't opt in pay no extra hook start-up on every Bash call.
+        settings.hooks['PreToolUse'].push({ matcher: 'Bash', hooks: [{ type: 'command', command, timeout: 10 }] });
+        settings.env = { ...(settings.env ?? {}), [WRAP_ENV]: '1' };
     }
     save(path, settings, original);
     return existed ? 'updated' : 'installed';

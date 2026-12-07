@@ -10,7 +10,9 @@ hushout is a [Claude Code](https://code.claude.com/docs/en/hooks) **PostToolUse 
 and *before* the model reads it.
 
 > **Important limitation:** Claude Code only lets hooks replace the output of tool calls that **succeed**. If a command fails (e.g. a
-> Bash command exits non-zero), its output reaches the model unredacted. hushout can then only warn. See [Verified behaviour](#verified-behaviour).
+> Bash command exits non-zero), its output reaches the model unredacted, and by default hushout can only warn. An
+> [experimental option](#failed-commands-experimental-option) closes this gap for commands that read `.env` files and other secret
+> sources, at the cost of approval prompts. See [Verified behaviour](#verified-behaviour).
 
 ```
 $ cat .env.local                      what the model sees
@@ -134,7 +136,37 @@ WebFetch returns, not what that internal step saw. Don't fetch pages that contai
 Why failures can't be redacted: per the [hooks docs](https://code.claude.com/docs/en/hooks), `updatedToolOutput` exists only on
 `PostToolUse`. The `PostToolUseFailure` event can only add context. hushout installs a 30 s timeout; a typical run takes about 80 ms,
 mostly Node start-up, and redaction time grows linearly with output size, including for crafted worst-case input
-([benchmarks](docs/benchmarks.md)). The write-back guard was live-tested headless; the interactive approval prompt has not been tested by hand yet.
+([benchmarks](docs/benchmarks.md)). The write-back guard's "ask" decision was verified in headless sessions (auto and default
+permission modes) from Claude Code's debug log. In one interactive run the write was rejected at a prompt, but its wording wasn't
+recorded, so the interactive prompt itself is not yet independently confirmed.
+
+### Failed commands: experimental option
+
+```sh
+hushout install --wrap-secret-commands        # npm install; add --local or --project like any install
+```
+
+A `PreToolUse` hook rewrites **only** Bash commands that mention a secret source (`.env*` files, `printenv`/`env`/`set` dumps,
+`~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.aws/credentials`, `~/.docker/config.json`, `docker inspect`, or `$NAME` of a secret hushout
+knows) into a subshell that always succeeds and reports the real exit status as text:
+
+```
+cat .env; exit 1   →   ( cat .env; exit 1 ) || echo "[hushout: command failed with exit status $?]"
+```
+
+The output then goes through normal redaction. Verified live on Claude Code 2.1.339 (Windows): the value never reached the model or
+the transcript, and Claude still reported the failure. Trade-offs, which is why it's off by default:
+
+- Claude Code re-checks permissions on the **rewritten** command and can't analyse it, so allow rules like `Bash(cat:*)` no longer
+  match those commands: expect an approval prompt (headless sessions refuse them).
+- `cd`/`export` inside a wrapped command don't carry over to later commands, and Claude Code records exit status 0 (the real
+  status is in the output).
+- Multi-line commands, heredocs, comments and background jobs are never wrapped, and other shells (e.g. the PowerShell tool) aren't
+  covered. A failing command that doesn't mention a secret source is still only warned about.
+- The plugin doesn't enable this (it would add hook start-up to every Bash call for everyone). If you use the plugin, you can still run
+  the command above: the extra hooks duplicate the plugin's and are harmless, or switch to the npm install.
+
+`hushout doctor` shows whether the option is on.
 
 ## Privacy
 
@@ -147,7 +179,8 @@ duration of one hook call, and never writes, logs or prints them; its reports co
 hushout reduces accidental exposure. It is defence-in-depth, not a sandbox, and it does not make it safe to keep live production
 credentials where an agent can read them. Know its limits:
 
-- **Failed tool calls are not redacted** (see the table). Pair hushout with deny rules that keep the agent away from secret files in the
+- **Failed tool calls are not redacted** (see the table), except Bash commands covered by the
+  [experimental option](#failed-commands-experimental-option). Pair hushout with deny rules that keep the agent away from secret files in the
   first place, e.g. Claude Code `permissions.deny` entries for `Read(./.env*)` and `Bash(cat .env*)` (Read rules don't cover Bash, and no
   Bash rule can list every way to print a file). For sandboxed Bash, Claude Code's `sandbox.credentials` settings can deny or mask
   credentials.
@@ -158,7 +191,9 @@ credentials where an agent can read them. Know its limits:
   they match a pattern. Exact known values are matched as-is and in the encodings listed above.
 - **Prompts are not scanned.** A secret you paste into the chat goes to the model.
 - **Secrets you never stored in `.env*` or the environment** are only caught if they match a known format.
-- **Version-dependent:** the results above are for Claude Code 2.1.337. Re-run `node scripts/live-canary.mjs` (from a clone) after upgrades.
+- **Version- and platform-dependent:** live sessions were run on Claude Code 2.1.337 and 2.1.339, **on Windows only**. The test
+  suite runs on Windows, macOS and Linux, but nobody has yet run a live session on macOS or Linux; please
+  [send a test report](docs/try-it.md) if you do. Re-run `node scripts/live-canary.mjs` (from a clone) after upgrades.
 - **Failure mode is closed:** if redaction throws, the tool output is withheld from the model. Set `HUSHOUT_FAIL_OPEN=1` to pass the
   original output through instead.
 
@@ -174,6 +209,21 @@ data is left alone. If nothing matched, it prints nothing and Claude Code uses t
 
 Typical latency is about 80 ms including Node start-up. No network access, no runtime dependencies, no telemetry.
 More detail: [architecture](docs/architecture.md), [threat model](docs/threat-model.md), [benchmarks](docs/benchmarks.md).
+
+## Other coding agents
+
+| Agent | Status |
+|---|---|
+| Claude Code | **Supported** (this project) |
+| GitHub Copilot CLI | Planned ([#18](https://github.com/Nivethan1/hushout/issues/18)): its `postToolUse` hook can replace a successful tool's result; failed commands have the same gap as Claude Code |
+| OpenAI Codex CLI, Gemini CLI | Not yet: their hooks can only *block* a result and show a reason, not replace it with redacted output |
+| Cursor | Not yet: output replacement is documented for MCP tools only |
+
+Based on each agent's official hook documentation as of 2026-12-07. Tracking: [#17](https://github.com/Nivethan1/hushout/issues/17).
+
+## Roadmap
+
+Where hushout is heading and what v1.0 requires: [docs/roadmap.md](docs/roadmap.md).
 
 ## Contributing
 

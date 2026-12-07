@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { EVENTS, MARKER } from './install.js';
+import { EVENTS, MARKER, WRAP_ENV } from './install.js';
 import { collectKnownSecrets } from './secrets.js';
 
 export type Level = 'ok' | 'warn' | 'fail';
@@ -36,6 +36,9 @@ interface Found {
   /** enabledPlugins value for hushout in this file: true, false, or undefined when the file doesn't mention it. */
   plugin: boolean | undefined;
   hooksDisabled: boolean;
+  /** Experimental Bash wrapping: the setting, and a hushout hook in a PreToolUse group that matches Bash. */
+  wrapEnv: boolean;
+  wrapHook: boolean;
 }
 
 function readSettings(file: string): Record<string, unknown> | undefined {
@@ -50,14 +53,16 @@ function readSettings(file: string): Record<string, unknown> | undefined {
 function inspect(file: string): Found | undefined {
   if (!existsSync(file)) return undefined;
   const s = readSettings(file);
-  if (!s) return { file, events: new Set(), commands: [], plugin: undefined, hooksDisabled: false };
+  if (!s) return { file, events: new Set(), commands: [], plugin: undefined, hooksDisabled: false, wrapEnv: false, wrapHook: false };
   const events = new Set<string>();
   const commands: string[] = [];
-  const hooks = (s['hooks'] ?? {}) as Record<string, { hooks?: { command?: unknown }[] }[]>;
+  let wrapHook = false;
+  const hooks = (s['hooks'] ?? {}) as Record<string, { matcher?: unknown; hooks?: { command?: unknown }[] }[]>;
   for (const [event, groups] of Object.entries(hooks)) {
     for (const g of Array.isArray(groups) ? groups : []) {
       for (const h of g?.hooks ?? []) {
         if (typeof h?.command === 'string' && h.command.includes(MARKER) && / hook\b/.test(h.command)) {
+          if (event === 'PreToolUse' && String(g.matcher ?? '').split('|').includes('Bash')) wrapHook = true;
           events.add(event);
           commands.push(h.command);
         }
@@ -67,7 +72,16 @@ function inspect(file: string): Found | undefined {
   const enabled = (s['enabledPlugins'] ?? {}) as Record<string, unknown>;
   const entries = Object.entries(enabled).filter(([k, v]) => k.split('@')[0] === MARKER && typeof v === 'boolean');
   const plugin = entries.length ? entries.some(([, v]) => v === true) : undefined;
-  return { file, events, commands: [...new Set(commands)], plugin, hooksDisabled: s['disableAllHooks'] === true };
+  const env = (s['env'] ?? {}) as Record<string, unknown>;
+  return {
+    file,
+    events,
+    commands: [...new Set(commands)],
+    plugin,
+    hooksDisabled: s['disableAllHooks'] === true,
+    wrapEnv: env[WRAP_ENV] === '1',
+    wrapHook,
+  };
 }
 
 /** Quoted absolute paths in a command written by `hushout install`: `"<node>" "<cli>" hook`. */
@@ -154,6 +168,14 @@ export function runDoctor(opts: DoctorOptions): Check[] {
     }
   }
   for (const f of found) {
+    if (f.wrapEnv && f.wrapHook) checks.push({ level: 'ok', message: `${f.file}: experimental --wrap-secret-commands is on` });
+    else if (f.wrapEnv !== f.wrapHook) {
+      const half = f.wrapEnv ? 'the setting without its Bash hook' : 'the Bash hook without its setting';
+      checks.push({
+        level: 'warn',
+        message: `${f.file}: --wrap-secret-commands is half set up (${half}); run \`hushout install --wrap-secret-commands\` again with the same scope`,
+      });
+    }
     if (f.hooksDisabled) checks.push({ level: 'fail', message: `${f.file}: disableAllHooks is true, so no hook (hushout included) runs` });
     if (f.events.size === 0) continue;
     installed = true;

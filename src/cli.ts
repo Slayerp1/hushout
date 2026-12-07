@@ -15,8 +15,10 @@ const HELP = `hushout: redact secrets from AI coding-agent tool output
 Usage:
   hushout doctor
       Check that hushout is installed and working here. Prints names, never secret values.
-  hushout install [--user|--project|--local] [--settings <file>]
+  hushout install [--user|--project|--local] [--settings <file>] [--wrap-secret-commands]
       Add the hooks to Claude Code settings (default: --user, ~/.claude/settings.json).
+      --wrap-secret-commands (experimental): also redact the output of FAILING Bash commands that read .env files or
+      other secret sources, by running them in a subshell that always succeeds. Expect approval prompts for those commands.
   hushout uninstall [--user|--project|--local] [--settings <file>]
       Remove the hooks. Other settings are left untouched.
   hushout hook
@@ -87,8 +89,10 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'install': {
       const path = settingsPath(args);
-      const result = install(path, arg(args, '--command') ?? hookCommand());
+      const wrap = args.includes('--wrap-secret-commands');
+      const result = install(path, arg(args, '--command') ?? hookCommand(), { wrapSecretCommands: wrap });
       console.log(`hushout: ${result} hooks in ${path}`);
+      if (wrap) console.log('hushout: experimental --wrap-secret-commands is on (see README, "Failed commands").');
       console.log('Restart Claude Code (or run /hooks) to load them, then run `hushout doctor` to check.');
       return 0;
     }

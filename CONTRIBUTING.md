@@ -38,6 +38,7 @@ echo '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdo
 | `src/secrets.ts` | Finds the *exact* secret values on this machine (`.env*`, `~/.npmrc`, env vars) |
 | `src/redact.ts` | Replaces secrets in any JSON shape, keeping the shape intact |
 | `src/hook.ts` | The Claude Code hooks: `PostToolUse` (redact), `PostToolUseFailure` (warn), `PreToolUse` (write-back guard) |
+| `src/wrap.ts` | Experimental, opt-in: wrap failing Bash commands that read secret sources so their output can be redacted |
 | `src/doctor.ts` | `hushout doctor`: installation checks and self-test |
 | `src/install.ts`, `src/cli.ts` | `hushout install` / `uninstall` / `redact` / `scan` / `doctor` |
 | `dist/src/` | Compiled output, **committed** because the Claude Code plugin runs it. Run `npm run build` and commit it with your change; CI fails if it is stale |

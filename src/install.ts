@@ -16,7 +16,10 @@ interface HookGroup {
   hooks?: HookCommand[];
   [k: string]: unknown;
 }
-type Settings = { hooks?: Record<string, HookGroup[]>; [k: string]: unknown };
+type Settings = { hooks?: Record<string, HookGroup[]>; env?: Record<string, unknown>; [k: string]: unknown };
+
+/** Setting that turns on the experimental Bash wrapping (src/wrap.ts). */
+export const WRAP_ENV = 'HUSHOUT_WRAP_SECRET_COMMANDS';
 
 export const MARKER = 'hushout';
 
@@ -68,10 +71,19 @@ function strip(settings: Settings): number {
     if (settings.hooks![event]!.length === 0) delete settings.hooks![event];
   }
   if (settings.hooks && Object.keys(settings.hooks).length === 0) delete settings.hooks;
+  if (settings.env?.[WRAP_ENV] === '1') {
+    delete settings.env[WRAP_ENV];
+    if (Object.keys(settings.env).length === 0) delete settings.env;
+  }
   return removed;
 }
 
-export function install(path: string, command: string): 'installed' | 'updated' {
+export interface InstallOptions {
+  /** Experimental: also wrap failing Bash commands that touch secret sources so their output is redacted (src/wrap.ts). */
+  wrapSecretCommands?: boolean;
+}
+
+export function install(path: string, command: string, opts: InstallOptions = {}): 'installed' | 'updated' {
   const settings = load(path);
   const existed = strip(settings) > 0;
   const original = !existed;
@@ -80,6 +92,11 @@ export function install(path: string, command: string): 'installed' | 'updated' 
     // Generous timeout: Claude Code discards a timed-out hook's output, which would let the original through.
     const { matcher, timeout } = EVENTS[event];
     (settings.hooks[event] ??= []).push({ matcher, hooks: [{ type: 'command', command, timeout }] });
+  }
+  if (opts.wrapSecretCommands) {
+    // A separate Bash group, so users who don't opt in pay no extra hook start-up on every Bash call.
+    settings.hooks['PreToolUse']!.push({ matcher: 'Bash', hooks: [{ type: 'command', command, timeout: 10 }] });
+    settings.env = { ...(settings.env ?? {}), [WRAP_ENV]: '1' };
   }
   save(path, settings, original);
   return existed ? 'updated' : 'installed';

@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Experimental:** `hushout install --wrap-secret-commands` redacts the output of *failing* Bash commands that read `.env` files or
+  other secret sources. It runs them in a subshell that always succeeds and prints the real exit status, so the output reaches
+  redaction. Off by default: Claude Code re-checks permissions on the rewritten command, so expect approval prompts for those commands.
+  `hushout doctor` reports whether it is on. Verified live on Claude Code 2.1.339 (Windows).
+- `docs/roadmap.md` (public v1.0 criteria), an "Other coding agents" status table, and a test-report issue template.
+
 ### Fixed
 - `hushout doctor` reported "plugin enabled" when the plugin was enabled for your user but disabled in the current project, where
   its hooks don't run. It now applies the same precedence as Claude Code (local over project over user) and says "installed but

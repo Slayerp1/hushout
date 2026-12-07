@@ -14,6 +14,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { createRedactor, redactDeep, summarize, withholdDeep } from './redact.js';
 import { collectKnownSecrets } from './secrets.js';
+import { wrapCommand } from './wrap.js';
 /**
  * PostToolUseFailure (e.g. a Bash command that exits non-zero) CANNOT replace what Claude sees.
  * Claude Code only honours output replacement on PostToolUse. The best we can do is detect the
@@ -101,10 +102,30 @@ function runWriteGuard(input) {
         },
     };
 }
+/** Experimental, opt-in: see src/wrap.ts. Never decides permission; Claude Code checks the rewritten command as usual. */
+function runBashWrap(input, env, home) {
+    const none = { hits: new Map() };
+    if (env['HUSHOUT_WRAP_SECRET_COMMANDS'] !== '1')
+        return none;
+    const i = input.tool_input;
+    if (!i || i['run_in_background'] === true)
+        return none;
+    let names = [];
+    try {
+        names = [...new Set(collectKnownSecrets({ cwd: input.cwd ?? process.cwd(), env, home }).map((k) => k.name))];
+    }
+    catch {
+        /* file-based triggers still apply */
+    }
+    const wrapped = wrapCommand(i['command'], names);
+    if (!wrapped)
+        return none;
+    return { hits: new Map(), output: { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...i, command: wrapped } } } };
+}
 export function runHook(input, env = process.env, home) {
     const hits = new Map();
     if (input.hook_event_name === 'PreToolUse')
-        return runWriteGuard(input);
+        return input.tool_name === 'Bash' ? runBashWrap(input, env, home) : runWriteGuard(input);
     if (input.hook_event_name === 'PostToolUseFailure')
         return runFailureHook(input, env, home);
     if (input.hook_event_name !== 'PostToolUse' || input.tool_response === undefined)
