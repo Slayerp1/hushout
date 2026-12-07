@@ -5,7 +5,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [Unreleased]
+## [0.1.3]: 2026-12-07
 
 ### Added
 - Known secrets are also redacted in their URL-encoded and base64/base64url forms (#11).
