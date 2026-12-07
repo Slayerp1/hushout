@@ -121,15 +121,21 @@ data is left alone. If nothing matched, it prints nothing and Claude Code uses t
 
 Typical latency is under 100 ms including Node start-up. No network access, no runtime dependencies, no telemetry.
 
-## Development
+## Contributing
+
+Contributions are welcome, including first ones. Setup takes about two minutes and needs no Claude account:
 
 ```sh
 npm install
 npm test        # builds, then runs the node:test suite
 ```
 
-Test fixtures assemble fake credentials at runtime, so the repo never contains literal token strings. See [CONTRIBUTING.md](CONTRIBUTING.md).
-Adding a credential format is a good first contribution: one regex plus one test.
+- **Start here:** issues labelled [`good first issue`](https://github.com/Nivethan1/hushout/labels/good%20first%20issue). Each says
+  which files to change and what "done" means. Comment on one to claim it.
+- **Adding a credential format** is one regex plus tests: [docs/adding-a-rule.md](docs/adding-a-rule.md).
+- Found a secret that slipped through? Report it [privately](https://github.com/Nivethan1/hushout/security/advisories/new).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the file map, CI and the AI-assisted contribution policy.
 
 ## Related projects
 
