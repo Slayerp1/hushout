@@ -20,7 +20,7 @@ describe('worst-case inputs stay fast', () => {
     'secret names in one long word': 'TOKEN'.repeat(SIZE / 5),
     'secret assignments chained': 'TOKEN='.repeat(SIZE / 6),
     'url schemes without @': ('a://b:' + 'c'.repeat(5)).repeat(SIZE / 11),
-    'private key headers without END': '-----BEGIN PRIVATE KEY-----\n'.repeat(SIZE / 28),
+    'private key headers without END': ('-----BEGIN ' + 'PRIVATE KEY-----\n').repeat(SIZE / 28),
     'Basic prefixes': 'Basic '.repeat(SIZE / 6),
   };
   for (const [name, text] of Object.entries(inputs)) {
