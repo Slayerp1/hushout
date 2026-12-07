@@ -35,10 +35,14 @@ function load(path: string): Settings {
   }
 }
 
-function save(path: string, settings: Settings) {
+/**
+ * Write settings. Only install backs up, and only a file that hushout hasn't touched yet, so the backup is always the user's own
+ * settings (uninstall used to back up the file it was cleaning, leaving a "backup" that contained hushout's hooks).
+ */
+function save(path: string, settings: Settings, backupOriginal = false) {
   mkdirSync(dirname(path), { recursive: true });
   const backup = `${path}.hushout-backup`;
-  if (existsSync(path) && !existsSync(backup)) copyFileSync(path, backup);
+  if (backupOriginal && existsSync(path) && !existsSync(backup)) copyFileSync(path, backup);
   writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', 'utf8');
 }
 
@@ -70,13 +74,14 @@ function strip(settings: Settings): number {
 export function install(path: string, command: string): 'installed' | 'updated' {
   const settings = load(path);
   const existed = strip(settings) > 0;
+  const original = !existed;
   settings.hooks ??= {};
   for (const event of EVENT_NAMES) {
     // Generous timeout: Claude Code discards a timed-out hook's output, which would let the original through.
     const { matcher, timeout } = EVENTS[event];
     (settings.hooks[event] ??= []).push({ matcher, hooks: [{ type: 'command', command, timeout }] });
   }
-  save(path, settings);
+  save(path, settings, original);
   return existed ? 'updated' : 'installed';
 }
 

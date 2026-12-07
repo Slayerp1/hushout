@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -308,5 +308,22 @@ describe('PreToolUse write guard', () => {
   it('says nothing for ordinary writes', () => {
     assert.equal(guard('Write', { file_path: 'a.ts', content: 'export const x = 1;\n' }, tmp()), undefined);
     assert.equal(guard('Edit', { old_string: 'a', new_string: 'b' }), undefined);
+  });
+});
+
+describe('install backups', () => {
+  it('backs up only the original settings, never a file hushout already changed', () => {
+    const dir = tmp();
+    const fresh = join(dir, 'fresh.json');
+    install(fresh, 'hushout hook');
+    uninstall(fresh);
+    assert.ok(!existsSync(`${fresh}.hushout-backup`), 'no backup for a file hushout created');
+
+    const own = join(dir, 'own.json');
+    writeFileSync(own, '{"model":"mine"}');
+    install(own, 'hushout hook');
+    install(own, 'hushout hook'); // update
+    uninstall(own);
+    assert.equal(readFileSync(`${own}.hushout-backup`, 'utf8'), '{"model":"mine"}');
   });
 });

@@ -74,7 +74,30 @@ function installedPaths(command: string): string[] {
   return m ? [m[1]!, m[2]!] : [];
 }
 
-function selfTest(cli: string, cwd: string): Check {
+/**
+ * Where Claude Code installed the hushout plugin for this directory, from ~/.claude/plugins/installed_plugins.json.
+ * That file is Claude Code's internal state, not a documented interface, so this is best effort: undefined means "couldn't tell".
+ */
+export function pluginInstallPaths(home: string, cwd: string): string[] | undefined {
+  try {
+    const j = JSON.parse(readFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), 'utf8'));
+    const same = (a: string, b: string) =>
+      process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b);
+    const out: string[] = [];
+    for (const [key, entries] of Object.entries(j?.plugins ?? {})) {
+      if (key.split('@')[0] !== MARKER || !Array.isArray(entries)) continue;
+      for (const e of entries as { scope?: string; installPath?: string; projectPath?: string }[]) {
+        if (typeof e?.installPath !== 'string') continue;
+        if (e.scope === 'user' || (typeof e.projectPath === 'string' && same(e.projectPath, cwd))) out.push(e.installPath);
+      }
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+function selfTest(cli: string, cwd: string, node = process.execPath, label = 'self-test'): Check {
   // Built at runtime so no token-shaped literal sits in the source.
   const fake = 'gh' + 'p_' + 'D0ct0rSelfTest'.repeat(3).slice(0, 36);
   const event = {
@@ -84,18 +107,19 @@ function selfTest(cli: string, cwd: string): Check {
     cwd,
   };
   const t = performance.now();
-  const r = spawnSync(process.execPath, [cli, 'hook'], { input: JSON.stringify(event), encoding: 'utf8', timeout: 20_000 });
+  const r = spawnSync(node, [cli, 'hook'], { input: JSON.stringify(event), encoding: 'utf8', timeout: 20_000 });
   const ms = Math.round(performance.now() - t);
-  if (r.status !== 0) return { level: 'fail', message: `self-test: the hook exited with ${r.status ?? r.signal} (${r.stderr.trim()})` };
+  if (r.error) return { level: 'fail', message: `${label}: could not start ${node} (${r.error.message})` };
+  if (r.status !== 0) return { level: 'fail', message: `${label}: the hook exited with ${r.status ?? r.signal} (${r.stderr.trim()})` };
   try {
     const out = JSON.parse(r.stdout).hookSpecificOutput?.updatedToolOutput?.stdout as string;
     if (out && !out.includes(fake) && out.includes('[REDACTED:github-token]')) {
-      return { level: 'ok', message: `self-test: a fake GitHub token was redacted by the hook (${ms} ms incl. Node startup)` };
+      return { level: 'ok', message: `${label}: a fake GitHub token was redacted by the hook (${ms} ms incl. Node startup)` };
     }
   } catch {
     /* fall through */
   }
-  return { level: 'fail', message: 'self-test: the hook did not redact a fake GitHub token' };
+  return { level: 'fail', message: `${label}: the hook did not redact a fake GitHub token` };
 }
 
 export function runDoctor(opts: DoctorOptions): Check[] {
@@ -116,10 +140,12 @@ export function runDoctor(opts: DoctorOptions): Check[] {
   ];
   const found = files.map(inspect).filter((f): f is Found => f !== undefined);
   let installed = false;
+  let pluginEnabled = false;
   for (const f of found) {
     if (f.hooksDisabled) checks.push({ level: 'fail', message: `${f.file}: disableAllHooks is true, so no hook (hushout included) runs` });
     if (f.plugin) {
       installed = true;
+      pluginEnabled = true;
       checks.push({ level: 'ok', message: `${f.file}: hushout plugin enabled` });
     }
     if (f.events.size === 0) continue;
@@ -150,6 +176,22 @@ export function runDoctor(opts: DoctorOptions): Check[] {
   }
 
   checks.push(selfTest(opts.cli, opts.cwd));
+
+  // The plugin runs its own copy with `node` from PATH: test that copy the same way, not only this CLI.
+  if (pluginEnabled) {
+    const paths = pluginInstallPaths(home, opts.cwd);
+    if (!paths?.length) {
+      checks.push({ level: 'warn', message: 'plugin enabled, but its installed files could not be located to self-test them' });
+    }
+    for (const p of paths ?? []) {
+      const cli = join(p, 'dist', 'src', 'cli.js');
+      checks.push(
+        existsSync(cli)
+          ? selfTest(cli, opts.cwd, 'node', `plugin self-test (${p}, started with \`node\` from PATH like Claude Code)`)
+          : { level: 'fail', message: `plugin files missing at ${p}; reinstall the plugin` },
+      );
+    }
+  }
 
   const known = collectKnownSecrets({ cwd: opts.cwd, home, env: opts.env });
   const names = [...new Set(known.map((k) => k.name))];

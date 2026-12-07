@@ -45,14 +45,15 @@ markers to a file; if so, Claude Code asks you before writing. Markers already i
 
 Requires Node.js 22+ (on your `PATH`) and Claude Code.
 
-**As a Claude Code plugin** (Claude Code 2.1.275+):
+**As a Claude Code plugin** (tested on Claude Code 2.1.339):
 
 ```sh
-claude plugin install hushout --marketplace Nivethan1/hushout
+claude plugin marketplace add Nivethan1/hushout#stable
+claude plugin install hushout@hushout             # add --scope local to try it in one project first
 ```
 
-On versions without `--marketplace`, add the marketplace first:
-`claude plugin marketplace add Nivethan1/hushout` then `claude plugin install hushout@hushout`.
+`#stable` follows released versions only: the `stable` branch moves to a release after its CI, security checks and npm publish
+have passed. Without `#stable` you follow `main`, which can contain unreleased changes.
 
 The plugin runs the compiled hook from this repository (`dist/src`, checked in CI against the source). It makes no network calls.
 
@@ -79,7 +80,7 @@ It finds hushout in your Claude Code settings (hooks or the enabled plugin), fla
 `disableAllHooks`, runs the real hook on a fake token to confirm it gets redacted, and lists the *names* of the secret values it
 knows in the current directory. It never prints a value. Restart Claude Code after installing, or open `/hooks` to see the entries.
 
-Remove it with `hushout uninstall` (same flags), or `claude plugin uninstall hushout` for the plugin.
+Remove it with `hushout uninstall` (same flags), or `claude plugin uninstall hushout@hushout` (add the same `--scope`) for the plugin.
 
 ## Example use cases
 

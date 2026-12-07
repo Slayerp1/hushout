@@ -56,3 +56,36 @@ describe('doctor', () => {
     assert.equal(levelOf(runDoctor({ cwd: tmp(), home, env: {}, cli: CLI }), /plugin enabled/), 'ok');
   });
 });
+
+describe('doctor: plugin installs', () => {
+  const REPO = resolve(CLI, '../../..'); // dist/src/cli.js lives in <installPath>/dist/src
+  const setup = (installPath: string, cwd: string) => {
+    const home = tmp();
+    mkdirSync(join(home, '.claude', 'plugins'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'hushout@hushout': true } }));
+    writeFileSync(
+      join(home, '.claude', 'plugins', 'installed_plugins.json'),
+      JSON.stringify({ version: 2, plugins: { 'hushout@hushout': [{ scope: 'local', installPath, projectPath: cwd }, { scope: 'local', installPath: '/elsewhere', projectPath: '/other/project' }] } }),
+    );
+    return home;
+  };
+
+  it("self-tests the plugin's own copy with node from PATH", () => {
+    const cwd = tmp();
+    const checks = runDoctor({ cwd, home: setup(REPO, cwd), env: {}, cli: CLI });
+    assert.equal(levelOf(checks, /plugin self-test/), 'ok', JSON.stringify(checks));
+    assert.equal(checks.filter((c) => /plugin self-test|plugin files missing/.test(c.message)).length, 1); // other project ignored
+  });
+
+  it('fails when the plugin files are missing', () => {
+    const cwd = tmp();
+    assert.equal(levelOf(runDoctor({ cwd, home: setup(join(tmp(), 'gone'), cwd), env: {}, cli: CLI }), /plugin files missing/), 'fail');
+  });
+
+  it('warns when the plugin is enabled but its files cannot be located', () => {
+    const home = tmp();
+    mkdirSync(join(home, '.claude'));
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'hushout@hushout': true } }));
+    assert.equal(levelOf(runDoctor({ cwd: tmp(), home, env: {}, cli: CLI }), /could not be located/), 'warn');
+  });
+});

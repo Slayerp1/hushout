@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `stable` plugin channel: `claude plugin marketplace add Nivethan1/hushout#stable` installs only released versions. The publish
+  workflow fast-forwards `stable` after a release passes CI, the security scans and npm publishing.
+
+### Fixed
+- `hushout doctor` now also self-tests the plugin's own installed copy, started with `node` from PATH as Claude Code does, so a broken
+  plugin install or a missing `node` is reported instead of passing.
+- `hushout uninstall` no longer leaves a `.hushout-backup` containing hushout's own hooks. Only the first install backs up, and only
+  your original settings.
+
 ### Changed
 - Releases are published to npm by GitHub Actions with trusted publishing and signed provenance, only after all CI and security checks
   pass on the tagged commit (see SECURITY.md, "Verifying a release").
