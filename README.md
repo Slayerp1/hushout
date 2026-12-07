@@ -42,6 +42,9 @@ Requires Node.js 22+ (on your `PATH`) and Claude Code.
 claude plugin install hushout --marketplace Nivethan1/hushout
 ```
 
+On versions without `--marketplace`, add the marketplace first:
+`claude plugin marketplace add Nivethan1/hushout` then `claude plugin install hushout@hushout`.
+
 The plugin runs the compiled hook from this repository (`dist/src`, checked in CI against the source). It makes no network calls.
 
 **Or from npm:**
@@ -58,6 +61,20 @@ confirm the entries. `install` is idempotent, keeps all your other settings and
 hooks, refuses to touch a settings file that isn't valid JSON, and saves a one-time `settings.json.hushout-backup`.
 
 Remove it with `hushout uninstall` (same flags).
+
+## Example use cases
+
+hushout has no prompts of its own; it works on whatever Claude does. Typical sessions where it matters:
+
+1. **"Why is my app failing to connect to the database?"** Claude runs `cat .env` or `printenv`. It sees
+   `DATABASE_URL=postgres://app:[REDACTED:url-password]@…` and can still spot a wrong host or port, without the password entering the
+   conversation or transcript.
+2. **"Debug this failing Stripe webhook test."** The test prints the request headers and config, including the webhook secret. Claude
+   sees `[REDACTED:env:STRIPE_WEBHOOK_SECRET]` and refers to the variable by name.
+3. **"Check my npm publish setup."** Claude reads `~/.npmrc` or runs `npm config ls`. The auth token is replaced, the registry and
+   scope settings stay readable.
+4. **"Summarise what this MCP tool / web page returned."** MCP and WebFetch results go through the same redaction (see
+   "Verified behaviour").
 
 ## Other commands
 
