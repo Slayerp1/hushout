@@ -1,6 +1,7 @@
 # Contributing
 
-Thanks for helping. Issues and pull requests are welcome.
+Thanks for helping. Issues and pull requests are welcome, including your first one. If something here is unclear, that is a bug in
+this file: please open an issue.
 
 ## Ground rules
 
@@ -8,23 +9,55 @@ Thanks for helping. Issues and pull requests are welcome.
   (e.g. `'gh' + 'p_' + ...`), so the repo never contains literal token strings that scanners or GitHub push protection flag.
 - Every new rule needs a positive test **and** at least one false-positive test (`test/redact.test.ts`).
 - Keep runtime dependencies at zero.
-- Bypasses are security issues: see [SECURITY.md](SECURITY.md).
+- Bypasses are security issues: report them privately (see [SECURITY.md](SECURITY.md)), not in a public issue.
+- Be kind: [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Setup
+## Setup (about two minutes)
+
+Requires Node.js 22+. No Claude Code account is needed to develop or test.
 
 ```sh
-npm install
-npm test          # build + node:test
+git clone https://github.com/<you>/hushout && cd hushout
+npm install          # dev dependencies only (TypeScript, @types/node)
+npm test             # builds, then runs node:test (~1 s)
 npm run typecheck
 ```
 
-## Good first contributions
+Try the hook by hand without Claude Code:
 
-- A credential format that isn't covered yet (one regex in `src/rules.ts` plus tests).
-- A false positive you hit in real use (add it to the `false positives` suite, then fix).
-- Tool output shapes for agents other than Claude Code.
+```sh
+echo '{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdout":"GITHUB_TOKEN=ghp_<36 letters/digits>","stderr":""}}' \
+  | node dist/src/cli.js hook
+```
+
+## Where things live
+
+| Path | What it does |
+|---|---|
+| `src/rules.ts` | Regexes for known credential formats |
+| `src/secrets.ts` | Finds the *exact* secret values on this machine (`.env*`, `~/.npmrc`, env vars) |
+| `src/redact.ts` | Replaces secrets in any JSON shape, keeping the shape intact |
+| `src/hook.ts` | The Claude Code `PostToolUse` / `PostToolUseFailure` hook |
+| `src/install.ts`, `src/cli.ts` | `hushout install` / `uninstall` / `redact` / `scan` |
+| `dist/src/` | Compiled output, **committed** because the Claude Code plugin runs it. Run `npm run build` and commit it with your change; CI fails if it is stale |
+| `.claude-plugin/`, `hooks/hooks.json` | Plugin and marketplace manifests |
+| `scripts/live-canary.mjs` | Optional live test in real Claude Code sessions (uses your own Claude usage) |
+
+## Your first contribution
+
+Look for issues labelled [`good first issue`](https://github.com/Nivethan1/hushout/labels/good%20first%20issue). Each one says which
+files to touch and what "done" means. Comment on the issue first so two people don't do the same work; if you go quiet for two weeks
+it may be offered to someone else.
+
+Adding a credential format is the most common first PR: see [docs/adding-a-rule.md](docs/adding-a-rule.md).
 
 ## Pull requests
 
-Keep them focused, describe the problem first, and note anything you couldn't test. AI-assisted contributions are fine if you have
-reviewed and understood the change and say so in the PR.
+- Keep them focused. Describe the problem first, then the change, and note anything you couldn't test.
+- `npm test` and `npm run typecheck` must pass, and `dist/src` must be rebuilt.
+- CI runs on Linux, Windows and macOS with Node 22, 24 and 26, plus CodeQL, a dependency review and a secret scan.
+
+## AI-assisted contributions
+
+Fine, with two conditions: you have read and understood every line you submit (you should be able to answer review questions
+without the tool), and you say in the PR that you used one. Please don't open PRs that were generated without you checking them.

@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `.env` values in quotes that span several lines (e.g. PEM private keys) were read as just their first line, with the opening
+  quote, so the exact-value match missed them. Each long line of such a value is now also matched on its own.
+
+### Added
+- GitLab personal access tokens (`glpat-`).
+- Live canary scenarios for MCP tool output and WebFetch (both redacted; see the WebFetch note in the README).
+- Contributor docs: expanded CONTRIBUTING, `docs/adding-a-rule.md`, issue and PR templates, Code of Conduct.
+- CI: CodeQL, dependency review on pull requests, a gitleaks history scan, and Dependabot for Actions and npm.
+
 ## [0.1.1]: 2026-12-07
 
 ### Added

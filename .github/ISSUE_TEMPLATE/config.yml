@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a bypass or vulnerability (private)
+    url: https://github.com/Nivethan1/hushout/security/advisories/new
+    about: A secret reaching the model despite hushout. Please don't file these publicly.
