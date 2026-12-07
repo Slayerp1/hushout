@@ -7,12 +7,16 @@ issues; anything labelled `help wanted` is open for contributions.
 - More credential formats: Hugging Face (#2), DigitalOcean (#3), SendGrid (#4), Shopify (#5), Linear (#6).
 - More places exact secrets live: `~/.aws/credentials` (#7), `~/.netrc` and `~/.git-credentials` (#8), `.dev.vars` and `.envrc` (#9),
   `.env` files in monorepo subdirectories (#10).
-- Encoded forms of known secrets: URL-encoded, Basic auth (#11).
+- ~~Encoded forms of known secrets: URL-encoded, Basic auth (#11)~~ done (unreleased).
 
 ## Then: control and confidence
 - Project/user config for custom patterns and an ignore list (#12).
 - `hushout doctor` to show what's protected without printing values (#13).
 - Coverage in CI (#14), troubleshooting docs (#15), a latency benchmark (#16).
+
+## Other coding agents
+- GitHub Copilot CLI (#18), then other agents whose hooks can replace tool output (tracking: #17). The redactor is agent-independent;
+  each adapter only translates hook input and output.
 
 ## Depends on Claude Code
 - Redacting output of **failed** tool calls. Claude Code currently lets hooks replace only successful output (see README,
