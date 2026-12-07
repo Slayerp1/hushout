@@ -7,14 +7,12 @@ name: Publish to npm
 #   verify  (no OIDC): the tag must be on main and have passed every CI and security check; re-runs the tests on the tag, checks the
 #                      committed build, packs the tarball and records its sha512.
 #   publish (OIDC):    downloads that exact tarball, checks its sha512, publishes it. No checkout, no install scripts.
+#
+# Only a published GitHub release triggers it (no manual trigger), so the provenance always names the release tag's commit.
+# If a run fails, use "Re-run failed jobs" on that run: a re-run keeps the same tag and commit.
 on:
   release:
     types: [published]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag to publish (e.g. v0.2.0)
-        required: true
 
 permissions: {}
 
@@ -24,13 +22,14 @@ concurrency:
 
 jobs:
   verify:
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       checks: read # to confirm the tag's commit passed CI and the security scans
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ github.event.release.tag_name }}
     outputs:
       tarball: ${{ steps.pack.outputs.tarball }}
       integrity: ${{ steps.pack.outputs.integrity }}

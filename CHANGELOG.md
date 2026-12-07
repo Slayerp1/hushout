@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Releases are published to npm by GitHub Actions with trusted publishing and signed provenance, only after all CI and security checks
+  pass on the tagged commit (see SECURITY.md, "Verifying a release").
+
 ## [0.2.0]: 2026-12-07
 
 ### Security
