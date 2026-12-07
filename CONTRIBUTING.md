@@ -54,6 +54,10 @@ it may be offered to someone else.
 
 Adding a credential format is the most common first PR: see [docs/adding-a-rule.md](docs/adding-a-rule.md).
 
+**No code needed:** follow [docs/try-it.md](docs/try-it.md) (about 10 minutes, fake credentials only) and file a
+[test report](https://github.com/Nivethan1/hushout/issues/new?template=test-report.yml). Reports from macOS and Linux are the
+most needed: hushout has only been tested live on Windows so far. Anything confusing you hit is a good first issue for the next person.
+
 ## Pull requests
 
 - Keep them focused. Describe the problem first, then the change, and note anything you couldn't test.

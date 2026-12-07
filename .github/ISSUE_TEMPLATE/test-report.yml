@@ -1,0 +1,61 @@
+name: Test report (I tried hushout)
+description: You followed docs/try-it.md (or used hushout for real). Tell us what worked and what didn't, on your OS.
+title: "Test report: <OS>, Claude Code <version>"
+labels: ["test report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying hushout! Reports from macOS and Linux are especially useful: so far it has only been tested live on Windows.
+        **Never paste real secret values.** The guide uses fake ones, and even those don't need to be shared here.
+        If a secret reached the model despite hushout, please report it privately instead (link on the previous page).
+  - type: input
+    id: os
+    attributes:
+      label: OS and version
+      placeholder: macOS 15.2 / Ubuntu 24.04 / Windows 11
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Claude Code, Node and hushout versions
+      description: "`claude --version`, `node --version`, `npx hushout --version`"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Plugin (marketplace Nivethan1/hushout#stable)
+        - Plugin (marketplace Nivethan1/hushout, main)
+        - npm + hushout install
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `npx hushout doctor`
+      description: It lists secret names only, never values. Remove any names you'd rather not share.
+      render: text
+  - type: checkboxes
+    id: results
+    attributes:
+      label: What worked (docs/try-it.md step 3)
+      options:
+        - label: Claude answered the .env question and showed `[REDACTED:…]` instead of values
+        - label: Writing the marker line to notes.md raised an approval prompt
+        - label: Editing .env left the secret lines intact
+        - label: "`cat .env; exit 1` showed the documented limitation (values visible, hushout's warning shown)"
+        - label: Uninstall worked and doctor then reported "not installed"
+  - type: textarea
+    id: prompt
+    attributes:
+      label: Exact wording of the approval prompt for notes.md
+      description: Copy the text, or a screenshot. Was it clear that hushout raised it, and why?
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything confusing, slow or broken?
+      description: Rough edges count. So does "nothing, it just worked".

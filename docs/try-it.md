@@ -7,7 +7,7 @@ Linux.
 
 ```sh
 mkdir hushout-demo && cd hushout-demo
-node -e "const r=n=>require('crypto').randomBytes(n).toString('hex');require('fs').writeFileSync('.env',['# FAKE values for trying hushout','PORT=3000','STRIPE_SECRET_KEY=sk'+'_test_'+r(16),'DATABASE_URL=postgres://demo:'+r(8)+'@localhost:5432/demo','WEBHOOK_SECRET='+r(20),''].join('\n'))"
+node -e "const r=n=>require('crypto').randomBytes(n).toString('hex');require('fs').writeFileSync('.env',['# FAKE values for trying hushout','PORT=3000','STRIPE_SECRET_KEY=sk'+'_test_'+r(16),'DATABASE_URL=postgres://'+['demo',r(8)].join(':')+'@localhost:5432/demo','WEBHOOK_SECRET='+r(20),''].join('\n'))"
 ```
 
 ## 2. Install hushout for this project only
@@ -33,6 +33,9 @@ Start `claude` in the folder and try these prompts.
 
 Run `/hooks` inside Claude Code to see hushout's three hooks (PostToolUse, PostToolUseFailure, PreToolUse).
 
+Want proof of which hook did what? Start Claude Code with `claude --debug=hooks` instead. The debug log records each hushout hook run
+and its decision. Do note the exact wording of the approval prompt: it's the part of hushout that is hardest to verify automatically.
+
 ## 4. Check what reached the transcripts
 
 Claude Code keeps each project's transcripts in `~/.claude/projects/<the project path, with separators replaced by ->`
@@ -52,3 +55,8 @@ npx hushout doctor        # expect: "not installed"
 ```
 
 Then delete the demo folder. To protect all your projects, install without `--scope local`.
+
+## 6. Tell us how it went
+
+A [test report](https://github.com/Nivethan1/hushout/issues/new?template=test-report.yml) takes 5 minutes and is genuinely useful,
+especially from **macOS and Linux**, where hushout hasn't been tested live yet. Never include real secret values.
