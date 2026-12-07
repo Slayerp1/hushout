@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2]: 2026-12-07
+
 ### Fixed
 - `.env` values in quotes that span several lines (e.g. PEM private keys) were read as just their first line, with the opening
   quote, so the exact-value match missed them. Each long line of such a value is now also matched on its own.
