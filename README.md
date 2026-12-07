@@ -24,8 +24,11 @@ GITHUB_TOKEN=ghp_…                 →   GITHUB_TOKEN=[REDACTED:github-token]
 1. **Exact values you actually have.** It reads the `.env*` files in the working directory and its parents (`.env.example` and other
    templates are skipped), `~/.npmrc` auth tokens, `~/.pypirc` passwords, and secret-named environment variables. Any of those values
    is redacted wherever it appears in successful tool output, even custom tokens with no recognisable format.
+   Their **URL-encoded** and **base64/base64url** forms are redacted too (base64 only for values of 8+ characters, so short strings
+   can't match by chance). Other encodings (hex, base64 of a value combined with other text) are not covered.
 2. **Known credential formats:** private keys, Anthropic, OpenAI, GitHub, GitLab, AWS, Stripe, Slack, Google, npm, Supabase secret keys, JWTs,
-   passwords in connection URLs, and `*_SECRET=`/`*_TOKEN=`-style assignments.
+   passwords in connection URLs, HTTP Basic credentials (`Authorization: Basic …`) and Docker `config.json` `auth` values (only when
+   they decode to `user:password`), and `*_SECRET=`/`*_TOKEN=`-style assignments.
 
 Values that are public by name (`*_PUBLISHABLE_KEY`, `*_URL`, `*_HOST`, …) and ordinary config (`NODE_ENV=production`, ports, paths) are
 left alone. The test suite includes false-positive cases found by running hushout on real transcripts.

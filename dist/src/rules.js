@@ -1,3 +1,24 @@
+/**
+ * Pattern rules for well-known credential formats.
+ *
+ * Each regex must use the `d` flag and capture the secret in a named group `s`.
+ * Only the `s` group is replaced, so surrounding context (e.g. `user:` in a URL)
+ * stays readable for the model.
+ */
+import { Buffer } from 'node:buffer';
+/**
+ * True when `b64` is canonical base64 of printable text shaped like `user:password` (user may be empty).
+ * Used for HTTP Basic auth and Docker `auth` values, so random base64 that merely follows "Basic " is left alone.
+ */
+export function isEncodedCredentialPair(b64) {
+    const text = Buffer.from(b64, 'base64').toString('utf8');
+    if (text.includes('\uFFFD'))
+        return false;
+    const canonical = (s) => s.replace(/=+$/, '');
+    if (canonical(Buffer.from(text, 'utf8').toString('base64')) !== canonical(b64))
+        return false;
+    return /^[^\s:\p{Cc}]*:[^\p{Cc}]+$/u.test(text);
+}
 export const RULES = [
     {
         id: 'private-key',
@@ -20,6 +41,12 @@ export const RULES = [
     { id: 'supabase-secret-key', re: /(?<s>\bsb_secret_[A-Za-z0-9_-]{20,})/dg },
     // JWTs: Supabase service_role keys are JWTs. Anon JWTs are public, but redacting them is harmless.
     { id: 'jwt', re: /(?<s>\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,})/dg },
+    {
+        // `Authorization: Basic <base64(user:password)>` (curl -v, logs) and Docker config.json `"auth": "<base64>"`
+        id: 'basic-auth',
+        re: /(?:\bBasic\s+|"auth"\s*:\s*")(?<s>[A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/=])/dgi,
+        accept: isEncodedCredentialPair,
+    },
     {
         // scheme://user:PASSWORD@host: redact only the password
         id: 'url-password',

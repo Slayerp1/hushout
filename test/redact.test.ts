@@ -94,6 +94,61 @@ describe('exact known values', () => {
   });
 });
 
+const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+
+describe('encoded forms of known values', () => {
+  const rk = createRedactor([
+    { name: 'DB_PASSWORD', value: FAKE.dbPassword },
+    { name: 'STRIPE_WEBHOOK_SECRET', value: FAKE.custom },
+    { name: 'PIN', value: 'abc1234' },
+  ]);
+  const run = (s: string) => {
+    const hits: Hits = new Map();
+    return { out: rk.string(s, hits), hits };
+  };
+
+  it('redacts the URL-encoded form', () => {
+    const { out, hits } = run(`GET /login?pw=${encodeURIComponent(FAKE.dbPassword)} 200`);
+    assert.equal(out, 'GET /login?pw=[REDACTED:env:DB_PASSWORD] 200');
+    assert.equal(hits.get('env:DB_PASSWORD'), 1);
+  });
+
+  it('redacts base64 and base64url forms (Kubernetes secrets, `| base64`)', () => {
+    const value = b64(FAKE.custom);
+    const { out } = run(`data:\n  webhook: ${value}\n  url: ${Buffer.from(FAKE.custom).toString('base64url')}`);
+    assert.ok(!out.includes(value.replace(/=+$/, '')), out);
+    assert.equal(out, 'data:\n  webhook: [REDACTED:env:STRIPE_WEBHOOK_SECRET]\n  url: [REDACTED:env:STRIPE_WEBHOOK_SECRET]');
+  });
+
+  it('gives values shorter than MIN_BASE64_SOURCE no base64 forms', () => {
+    const text = `unrelated ${b64('abc1234')}`;
+    assert.equal(run(text).out, text);
+  });
+});
+
+describe('basic-auth rule', () => {
+  it('redacts an HTTP Basic credential (curl -v)', () => {
+    const { out } = red(`> Authorization: Basic ${b64('deploy:' + FAKE.dbPassword)}\n> Accept: */*`);
+    assert.equal(out, '> Authorization: Basic [REDACTED:basic-auth]\n> Accept: */*');
+  });
+
+  it('redacts Docker config.json auth values, including an empty user', () => {
+    const { out } = red(`{"auths":{"ghcr.io":{"auth":"${b64('ci-bot:' + FAKE.github)}"},"x.io":{"auth": "${b64(':' + FAKE.custom)}"}}}`);
+    assert.equal(out, '{"auths":{"ghcr.io":{"auth":"[REDACTED:basic-auth]"},"x.io":{"auth": "[REDACTED:basic-auth]"}}}');
+  });
+
+  const benign = [
+    'Basic authentication is supported',
+    'Basic usage: hushout redact < file',
+    `Authorization: Basic ${b64('username')}`, // no colon: not a credential pair
+    `"auth": "${b64('this is not a pair')}"`,
+    'Authorization: Basic $BASIC_AUTH',
+  ];
+  for (const s of benign) {
+    it(`leaves alone: ${s.slice(0, 50)}`, () => assert.equal(red(s).out, s));
+  }
+});
+
 describe('redactDeep', () => {
   it('preserves the Bash output shape and non-string fields', () => {
     const resp = { stdout: `GITHUB_TOKEN=${FAKE.github}\n`, stderr: '', interrupted: false, isImage: false };

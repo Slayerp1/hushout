@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Added
+- Known secrets are also redacted in their URL-encoded and base64/base64url forms (#11).
+- `basic-auth` rule: HTTP Basic credentials (`curl -v`, logs) and Docker `config.json` `auth` values, only when they decode to
+  `user:password`. No matches across 5,097 dependency and source files.
+
 ## [0.1.2]: 2026-12-07
 
 ### Fixed

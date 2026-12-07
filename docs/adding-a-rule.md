@@ -17,6 +17,8 @@ Prefer prefixes the provider guarantees (`glpat-`, `hf_`, `dop_v1_`…) over "lo
 - The `d` (indices) and `g` flags are required.
 - Capture only the secret in the named group `s`; anything outside `s` stays visible to the model.
 - `id` is kebab-case and appears in the marker: `[REDACTED:gitlab-pat]`.
+- If a regex alone would match too much, add `accept: (secret) => boolean` to check the captured value (see `basic-auth`,
+  which only redacts base64 that decodes to `user:password`).
 - Avoid nested quantifiers like `(a+)+`: the ReDoS test feeds 1 MB of adversarial input to every rule and must stay fast.
 
 ## 3. Add a fake value and tests

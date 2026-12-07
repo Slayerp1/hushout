@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { RULES, type Rule } from './rules.js';
 import type { KnownSecret } from './secrets.js';
 
@@ -26,7 +27,8 @@ function applyRule(text: string, rule: Rule, hits: Hits): string {
     const span = m.indices?.groups?.['s'];
     if (!span) continue;
     const [start, end] = span;
-    if (PLACEHOLDER.test(text.slice(start, end))) continue;
+    const secret = text.slice(start, end);
+    if (PLACEHOLDER.test(secret) || (rule.accept && !rule.accept(secret))) continue;
     out += text.slice(last, start) + marker(rule.id);
     last = end;
     bump(hits, rule.id);
@@ -34,12 +36,37 @@ function applyRule(text: string, rule: Rule, hits: Hits): string {
   return last === 0 ? text : out + text.slice(last);
 }
 
+/** Known values shorter than this get no base64 forms: a short encoded string could match by chance. */
+export const MIN_BASE64_SOURCE = 8;
+
+/**
+ * Other spellings of a known value that tools print: URL-encoded (connection strings, logs; both the
+ * `encodeURIComponent` and the stricter RFC 3986 form) and base64/base64url (Kubernetes secrets, `| base64`).
+ */
+export function encodedForms(value: string): string[] {
+  const forms = new Set<string>();
+  const url = encodeURIComponent(value);
+  forms.add(url);
+  forms.add(url.replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()));
+  if (value.length >= MIN_BASE64_SOURCE) {
+    const bytes = Buffer.from(value, 'utf8');
+    forms.add(bytes.toString('base64'));
+    forms.add(bytes.toString('base64').replace(/=+$/, ''));
+    forms.add(bytes.toString('base64url'));
+  }
+  forms.delete(value);
+  return [...forms];
+}
+
 export function createRedactor(known: readonly KnownSecret[], rules: readonly Rule[] = RULES): Redactor {
+  const variants = known
+    .flatMap((k) => [k, ...encodedForms(k.value).map((value) => ({ name: k.name, value }))])
+    .sort((a, b) => b.value.length - a.value.length);
   return {
     string(text, hits) {
       let out = text;
-      // Exact known values first (longest first; collectKnownSecrets sorts them).
-      for (const k of known) {
+      // Exact known values and their encoded forms first, longest first.
+      for (const k of variants) {
         if (!out.includes(k.value)) continue;
         const parts = out.split(k.value);
         bump(hits, `env:${k.name}`, parts.length - 1);
