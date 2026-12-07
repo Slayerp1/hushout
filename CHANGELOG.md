@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `hushout doctor` reported "plugin enabled" when the plugin was enabled for your user but disabled in the current project, where
+  its hooks don't run. It now applies the same precedence as Claude Code (local over project over user) and says "installed but
+  disabled" instead of "not installed" when the plugin is turned off.
+
 ## [0.2.1]: 2026-12-07
 
 ### Added

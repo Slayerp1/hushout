@@ -33,7 +33,8 @@ interface Found {
   file: string;
   events: Set<string>;
   commands: string[];
-  plugin: boolean;
+  /** enabledPlugins value for hushout in this file: true, false, or undefined when the file doesn't mention it. */
+  plugin: boolean | undefined;
   hooksDisabled: boolean;
 }
 
@@ -49,7 +50,7 @@ function readSettings(file: string): Record<string, unknown> | undefined {
 function inspect(file: string): Found | undefined {
   if (!existsSync(file)) return undefined;
   const s = readSettings(file);
-  if (!s) return { file, events: new Set(), commands: [], plugin: false, hooksDisabled: false };
+  if (!s) return { file, events: new Set(), commands: [], plugin: undefined, hooksDisabled: false };
   const events = new Set<string>();
   const commands: string[] = [];
   const hooks = (s['hooks'] ?? {}) as Record<string, { hooks?: { command?: unknown }[] }[]>;
@@ -64,7 +65,8 @@ function inspect(file: string): Found | undefined {
     }
   }
   const enabled = (s['enabledPlugins'] ?? {}) as Record<string, unknown>;
-  const plugin = Object.entries(enabled).some(([k, v]) => k.split('@')[0] === MARKER && v === true);
+  const entries = Object.entries(enabled).filter(([k, v]) => k.split('@')[0] === MARKER && typeof v === 'boolean');
+  const plugin = entries.length ? entries.some(([, v]) => v === true) : undefined;
   return { file, events, commands: [...new Set(commands)], plugin, hooksDisabled: s['disableAllHooks'] === true };
 }
 
@@ -140,14 +142,19 @@ export function runDoctor(opts: DoctorOptions): Check[] {
   ];
   const found = files.map(inspect).filter((f): f is Found => f !== undefined);
   let installed = false;
-  let pluginEnabled = false;
+  // Files are in precedence order (user < project < local): the most specific file that mentions the plugin decides.
+  const decider = [...found].reverse().find((f) => f.plugin !== undefined);
+  const pluginEnabled = decider?.plugin === true;
+  if (decider) {
+    const overridden = found.filter((f) => f !== decider && f.plugin !== undefined && f.plugin !== decider.plugin);
+    const note = overridden.length ? ` (overrides ${overridden.map((f) => f.file).join(', ')})` : '';
+    if (pluginEnabled) {
+      installed = true;
+      checks.push({ level: 'ok', message: `${decider.file}: hushout plugin enabled${note}` });
+    }
+  }
   for (const f of found) {
     if (f.hooksDisabled) checks.push({ level: 'fail', message: `${f.file}: disableAllHooks is true, so no hook (hushout included) runs` });
-    if (f.plugin) {
-      installed = true;
-      pluginEnabled = true;
-      checks.push({ level: 'ok', message: `${f.file}: hushout plugin enabled` });
-    }
     if (f.events.size === 0) continue;
     installed = true;
     const missing = Object.keys(EVENTS).filter((e) => !f.events.has(e));
@@ -169,10 +176,14 @@ export function runDoctor(opts: DoctorOptions): Check[] {
     }
   }
   if (!installed) {
-    checks.push({
-      level: 'fail',
-      message: 'hushout is not installed in Claude Code settings here: run `hushout install`, or install the plugin',
-    });
+    checks.push(
+      decider && !pluginEnabled
+        ? {
+            level: 'fail',
+            message: `${decider.file}: the hushout plugin is installed but disabled here, so nothing is redacted; run \`claude plugin enable hushout@hushout\` (with the matching --scope)`,
+          }
+        : { level: 'fail', message: 'hushout is not installed in Claude Code settings here: run `hushout install`, or install the plugin' },
+    );
   }
 
   checks.push(selfTest(opts.cli, opts.cwd));

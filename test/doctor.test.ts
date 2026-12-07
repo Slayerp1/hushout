@@ -89,3 +89,32 @@ describe('doctor: plugin installs', () => {
     assert.equal(levelOf(runDoctor({ cwd: tmp(), home, env: {}, cli: CLI }), /could not be located/), 'warn');
   });
 });
+
+describe('doctor: plugin enabled/disabled precedence (user < project < local)', () => {
+  const setup = (user?: boolean, local?: boolean) => {
+    const home = tmp();
+    const cwd = tmp();
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(cwd, '.claude'));
+    if (user !== undefined) writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'hushout@hushout': user } }));
+    if (local !== undefined) writeFileSync(join(cwd, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'hushout@hushout': local } }));
+    return runDoctor({ cwd, home, env: {}, cli: CLI });
+  };
+
+  it('fails when enabled for the user but disabled in this project (the hook does not run there)', () => {
+    const checks = setup(true, false);
+    assert.equal(levelOf(checks, /installed but disabled/), 'fail', JSON.stringify(checks));
+    assert.equal(levelOf(checks, /plugin enabled/), undefined);
+  });
+
+  it('says "installed but disabled", not "not installed", when disabled everywhere', () => {
+    const checks = setup(false);
+    assert.equal(levelOf(checks, /installed but disabled/), 'fail');
+    assert.equal(levelOf(checks, /not installed/), undefined);
+  });
+
+  it('is enabled when this project re-enables a plugin disabled for the user, and says what it overrides', () => {
+    const checks = setup(false, true);
+    assert.equal(levelOf(checks, /plugin enabled \(overrides /), 'ok', JSON.stringify(checks));
+  });
+});
