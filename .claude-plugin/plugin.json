@@ -9,6 +9,7 @@
   "homepage": "https://github.com/Nivethan1/hushout",
   "repository": "https://github.com/Nivethan1/hushout",
   "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
   "keywords": [
     "security",
     "secrets",
