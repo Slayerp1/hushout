@@ -35,9 +35,10 @@ jobs:
       - name: Committed plugin build matches source
         if: matrix.os == 'ubuntu-latest'
         run: git diff --exit-code -- dist/src
-      - name: Validate Claude Code plugin manifests (JSON)
+      - name: Validate the plugin with the plugin directory's checks
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
-        run: for f in .claude-plugin/*.json hooks/hooks.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" && echo "ok $f"; done
+        # Pinned Claude Code version; runs offline-style checks on the manifests (no Claude login in CI).
+        run: npx -y @anthropic-ai/claude-code@2.1.337 plugin validate . --strict --profile directory
       - name: Package contents
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
         run: npm pack --dry-run

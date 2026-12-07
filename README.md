@@ -93,6 +93,12 @@ Why failures can't be redacted: per the [hooks docs](https://code.claude.com/doc
 `PostToolUse`. The `PostToolUseFailure` event can only add context. hushout installs a 30 s timeout (typical run: under 100 ms) to make
 timeouts unlikely. Other tools (MCP servers, WebFetch) go through the same shape-preserving code path but haven't been live-tested yet.
 
+## Privacy
+
+hushout runs entirely on your machine. It makes **no network requests**, has no telemetry and no runtime dependencies, and the plugin
+declares no network hosts. It reads local secret sources (listed above) only to recognise their values, keeps them in memory for the
+duration of one hook call, and never writes, logs or prints them; its reports contain rule names and counts only.
+
 ## What it does *not* do
 
 hushout reduces accidental exposure. It is defence-in-depth, not a sandbox, and it does not make it safe to keep live production
