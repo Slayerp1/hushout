@@ -121,6 +121,9 @@ Adding a credential format is a good first contribution: one regex plus one test
 - [agent-redact](https://github.com/TonyDuongg/agent-redact): blocks secret-bearing prompts and file reads (PreToolUse) and offers redacted
   reads over MCP. It complements hushout, which rewrites output after the tool runs.
 - [cc-safety-net](https://github.com/kenryu42/cc-safety-net): blocks dangerous commands and secret-file access before they run.
+- [Prismor](https://github.com/PrismorSec/prismor): a self-hosted runtime control plane for AI agents. Its "Sweep and Cloak" feature keeps
+  real secret values in a vault, gives the agent placeholders, and scrubs values out of command output. It's broader than hushout. Choose
+  hushout if you want a single zero-dependency hook that works with your existing `.env` files and changes nothing else.
 
 ## Licence
 
