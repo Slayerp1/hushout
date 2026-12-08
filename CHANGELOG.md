@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0]: 2026-12-08
+
 ### Security
 - **`@`-attached secret files were not protected.** Claude Code adds a file mentioned with `@` (e.g. `@.env`) without any tool call,
   so no tool hook sees it. Verified on 2.1.339: the value reached the reply and the transcript. A new `UserPromptSubmit` hook now
