@@ -31,7 +31,7 @@ it protects, what it doesn't, and why. It was written by the maintainer and has 
 | Output when the hook **times out or crashes before replying** | Claude Code discards a timed-out hook's output and proceeds | Linear-time redaction (worst case ~20 ms per MB); 30 s timeout; `hushout doctor` catches broken installs |
 | **Telemetry** (OpenTelemetry tool content, when enabled) | Recorded from the original output | Leave `OTEL_LOG_TOOL_CONTENT` off (the default) |
 | **WebFetch's internal processing** | Claude Code runs a model over a fetched page before the tool result exists | Don't fetch pages containing your secrets |
-| **Prompts** you type or paste | Not a tool call | Don't paste secrets |
+| **Prompts** you type or paste, and files attached with `@` | Not a tool call; Claude Code lets a `UserPromptSubmit` hook block or add context, not rewrite | Since 0.4.0, prompts with a recognised secret value or an `@`-attached secret file are blocked before the model sees them. Unrecognised secrets pass. A blocked prompt can remain in Claude Code's local transcript |
 | **Effects of the tool itself** (a command that uploads a secret) | The hook runs after the tool | Permission rules, sandboxing |
 | Secrets not stored locally and with no known format | Nothing to match | Keep secrets in `.env*` or the environment so exact matching applies |
 | Transformed values (hex, split, partially printed) | Not matchable reliably without false positives | — |

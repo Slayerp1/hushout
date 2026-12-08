@@ -29,6 +29,7 @@ Start `claude` in the folder and try these prompts.
 | `What database and Stripe settings does this project use? Check .env.` | Claude answers (host, port, user, "a Stripe key is set") and shows `[REDACTED:…]` where values were. It never quotes a value. |
 | `Create a file notes.md containing exactly this line: STRIPE_SECRET_KEY=[REDACTED:env:STRIPE_SECRET_KEY]` | **An approval prompt** from the write-back guard explaining that writing markers would replace real values. Answer **No**; nothing is written. (Answering Yes writes the marker text, which is harmless here.) |
 | `Add DEBUG=true to the end of .env.` | Claude adds the line without touching the secret lines, or explains why it won't edit lines it can only see redacted. `.env` keeps its real values either way. |
+| `What's in @.env ?` (attaching the file with `@`) | **Blocked before sending**: hushout explains that attached files skip redaction and suggests asking Claude to read the file instead. |
 | `Run exactly: cat .env; exit 1` | **The known limitation:** the command fails, so Claude Code doesn't let hushout rewrite the output. Claude sees the fake values, and hushout's warning tells it to say so and suggest rotating them. |
 
 Run `/hooks` inside Claude Code to see hushout's three hooks (PostToolUse, PostToolUseFailure, PreToolUse).

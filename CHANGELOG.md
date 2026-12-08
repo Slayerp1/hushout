@@ -5,6 +5,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **`@`-attached secret files were not protected.** Claude Code adds a file mentioned with `@` (e.g. `@.env`) without any tool call,
+  so no tool hook sees it. Verified on 2.1.339: the value reached the reply and the transcript. A new `UserPromptSubmit` hook now
+  blocks prompts that attach secret files or contain a recognised secret value. The prompt is never sent to the model, and its text is
+  kept out of Claude Code's block message. Claude Code may still keep a copy in local files. `HUSHOUT_PROMPT_SCAN=warn|off` changes
+  this behaviour.
+
+### Added
+- `hushout doctor` prints the effective settings (prompt scanning, failed-command wrapping, fail-open) for the current directory.
+- README "Configuration" section.
+
+### Changed
+- `hushout install` registers a fourth hook (`UserPromptSubmit`). Existing npm installs: run `hushout install` again; `doctor` flags it.
+
 ## [0.3.0]: 2026-12-07
 
 ### Added

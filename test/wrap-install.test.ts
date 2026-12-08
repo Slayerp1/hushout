@@ -42,7 +42,7 @@ describe('install --wrap-secret-commands', () => {
     assert.equal(read(p).hooks.PreToolUse.length, 1);
 
     install(p, CMD, { wrapSecretCommands: true });
-    assert.equal(uninstall(p), 4);
+    assert.equal(uninstall(p), 5);
     assert.deepEqual(read(p), { env: { MY_VAR: 'x' } });
   });
 });

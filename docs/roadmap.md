@@ -25,8 +25,10 @@ accidental exposure and documents exactly what it can't cover. There's no date. 
 - **Failed commands:** gather feedback on the experimental `--wrap-secret-commands` option (README), and decide whether it can
   become a default for a narrower set of commands.
 - **Live macOS/Linux verification** via [test reports](try-it.md).
-- **Prompt scanning** ([#21](https://github.com/Nivethan1/hushout/issues/21)): warn or block when a prompt contains a known secret.
-- **Configuration** ([#12](https://github.com/Nivethan1/hushout/issues/12)): extra patterns and an ignore list.
+- **Prompt protection** ([#21](https://github.com/Nivethan1/hushout/issues/21)): shipped in 0.4.0 (blocks prompts with secrets or
+  `@`-attached secret files). Next: feedback on false positives, and whether pasted images can be covered.
+- **Configuration** ([#12](https://github.com/Nivethan1/hushout/issues/12)): settings exist since 0.4.0 (README, "Configuration");
+  still to do: extra patterns and an ignore list.
 - **GitHub Copilot CLI** ([#18](https://github.com/Nivethan1/hushout/issues/18)), the other agent whose hooks can replace tool output.
 - **More secret sources and formats** ([good first issues](https://github.com/Nivethan1/hushout/labels/good%20first%20issue)).
 

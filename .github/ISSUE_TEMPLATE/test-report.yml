@@ -47,6 +47,7 @@ body:
         - label: Claude answered the .env question and showed `[REDACTED:…]` instead of values
         - label: Writing the marker line to notes.md raised an approval prompt
         - label: Editing .env left the secret lines intact
+        - label: "A prompt with `@.env` was blocked with an explanation"
         - label: "`cat .env; exit 1` showed the documented limitation (values visible, hushout's warning shown)"
         - label: Uninstall worked and doctor then reported "not installed"
   - type: textarea

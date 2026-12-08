@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { EVENTS, MARKER, WRAP_ENV } from './install.js';
+import { promptScanMode } from './prompt.js';
 import { collectKnownSecrets } from './secrets.js';
 
 export type Level = 'ok' | 'warn' | 'fail';
@@ -39,6 +40,8 @@ interface Found {
   /** Experimental Bash wrapping: the setting, and a hushout hook in a PreToolUse group that matches Bash. */
   wrapEnv: boolean;
   wrapHook: boolean;
+  /** The file's `env` block (Claude Code passes it to hooks). */
+  env: Record<string, unknown>;
 }
 
 function readSettings(file: string): Record<string, unknown> | undefined {
@@ -53,7 +56,7 @@ function readSettings(file: string): Record<string, unknown> | undefined {
 function inspect(file: string): Found | undefined {
   if (!existsSync(file)) return undefined;
   const s = readSettings(file);
-  if (!s) return { file, events: new Set(), commands: [], plugin: undefined, hooksDisabled: false, wrapEnv: false, wrapHook: false };
+  if (!s) return { file, events: new Set(), commands: [], plugin: undefined, hooksDisabled: false, wrapEnv: false, wrapHook: false, env: {} };
   const events = new Set<string>();
   const commands: string[] = [];
   let wrapHook = false;
@@ -79,6 +82,7 @@ function inspect(file: string): Found | undefined {
     commands: [...new Set(commands)],
     plugin,
     hooksDisabled: s['disableAllHooks'] === true,
+    env,
     wrapEnv: env[WRAP_ENV] === '1',
     wrapHook,
   };
@@ -207,6 +211,20 @@ export function runDoctor(opts: DoctorOptions): Check[] {
         : { level: 'fail', message: 'hushout is not installed in Claude Code settings here: run `hushout install`, or install the plugin' },
     );
   }
+
+  // Effective hushout settings: the most specific settings file wins, then the environment doctor runs in.
+  const setting = (name: string): string | undefined => {
+    for (const f of [...found].reverse()) if (typeof f.env[name] === 'string') return f.env[name] as string;
+    return (opts.env ?? process.env)[name];
+  };
+  const mode = promptScanMode({ HUSHOUT_PROMPT_SCAN: setting('HUSHOUT_PROMPT_SCAN') });
+  checks.push({
+    level: 'ok',
+    message:
+      `settings: prompt scanning = ${mode}${mode === 'block' && !setting('HUSHOUT_PROMPT_SCAN') ? ' (default)' : ''}; ` +
+      `failed-command wrapping = ${setting(WRAP_ENV) === '1' ? 'on (experimental)' : 'off'}; ` +
+      `if redaction errors = ${setting('HUSHOUT_FAIL_OPEN') === '1' ? 'pass output through (HUSHOUT_FAIL_OPEN=1)' : 'withhold output (default)'}`,
+  });
 
   checks.push(selfTest(opts.cli, opts.cwd));
 

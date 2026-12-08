@@ -21,8 +21,8 @@ const MIN_LENGTH = 8;
 const MIN_LINE_LENGTH = 20;
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|DSN|DATABASE_URL|CONNECTION_STRING|(^|_)(PWD|PASS|AUTH)($|_))/i;
 const PUBLIC_NAME = /(PUBLIC|PUBLISHABLE|_URL$|_HOST$|_PORT$|_PATH$|_DIR$|_FILE$|_ENV$|_MODE$|_LEVEL$|_ID$)/i;
-const ENV_FILE = /^\.env(\..+)?$/;
-const TEMPLATE_FILE = /\.(example|sample|template|dist|defaults?)$/i;
+export const ENV_FILE = /^\.env(\..+)?$/;
+export const TEMPLATE_FILE = /\.(example|sample|template|dist|defaults?)$/i;
 /** Shannon entropy in bits per character. */
 export function entropy(s) {
     const counts = new Map();

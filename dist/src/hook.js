@@ -14,6 +14,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { createRedactor, redactDeep, summarize, withholdDeep } from './redact.js';
 import { collectKnownSecrets } from './secrets.js';
+import { promptScanMode, secretFileMentions } from './prompt.js';
 import { wrapCommand } from './wrap.js';
 /**
  * PostToolUseFailure (e.g. a Bash command that exits non-zero) CANNOT replace what Claude sees.
@@ -122,8 +123,56 @@ function runBashWrap(input, env, home) {
         return none;
     return { hits: new Map(), output: { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...i, command: wrapped } } } };
 }
+/** UserPromptSubmit: see src/prompt.ts. Messages name rules and files, never values. */
+function runPromptScan(input, env, home) {
+    const hits = new Map();
+    const mode = promptScanMode(env);
+    if (mode === 'off' || typeof input.prompt !== 'string')
+        return { hits };
+    const files = secretFileMentions(input.prompt);
+    try {
+        redactDeep(input.prompt, createRedactor(collectKnownSecrets({ cwd: input.cwd ?? process.cwd(), env, home })), hits);
+    }
+    catch {
+        /* the @-file check still applies */
+    }
+    if (hits.size === 0 && files.length === 0)
+        return { hits };
+    const what = [
+        hits.size ? `what looks like a secret value (${summarize(hits)})` : '',
+        files.length ? `an attached secret file (${files.map((f) => '@' + f).join(', ')}), whose content Claude Code sends without hushout seeing it` : '',
+    ]
+        .filter(Boolean)
+        .join(' and ');
+    if (mode === 'warn') {
+        return {
+            hits,
+            output: {
+                hookSpecificOutput: {
+                    hookEventName: 'UserPromptSubmit',
+                    additionalContext: `hushout WARNING: the user's prompt contains ${what}. Do not repeat, quote, store or transmit secret values; refer to ` +
+                        'them by name. Remind the user that these values were sent to the model and may need rotating.',
+                },
+            },
+        };
+    }
+    return {
+        hits,
+        output: {
+            decision: 'block',
+            // Keeps the prompt out of Claude Code's block message. Only honoured inside hookSpecificOutput (verified on 2.1.339).
+            hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true },
+            reason: `hushout: this prompt was NOT sent, because it contains ${what}. ` +
+                (files.length ? 'Ask Claude to read the file instead (e.g. "check .env"), so hushout can redact the values. ' : '') +
+                (hits.size ? 'Remove the value and refer to it by name (e.g. "the STRIPE_SECRET_KEY in .env"). ' : '') +
+                'Claude Code may still keep the prompt in local history. To allow such prompts, set HUSHOUT_PROMPT_SCAN=warn or off.',
+        },
+    };
+}
 export function runHook(input, env = process.env, home) {
     const hits = new Map();
+    if (input.hook_event_name === 'UserPromptSubmit')
+        return runPromptScan(input, env, home);
     if (input.hook_event_name === 'PreToolUse')
         return input.tool_name === 'Bash' ? runBashWrap(input, env, home) : runWriteGuard(input);
     if (input.hook_event_name === 'PostToolUseFailure')

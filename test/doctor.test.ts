@@ -118,3 +118,22 @@ describe('doctor: plugin enabled/disabled precedence (user < project < local)', 
     assert.equal(levelOf(checks, /plugin enabled \(overrides /), 'ok', JSON.stringify(checks));
   });
 });
+
+describe('doctor: effective settings', () => {
+  const settingsLine = (home: string, cwd: string, env: Record<string, string> = {}) =>
+    runDoctor({ cwd, home, env, cli: CLI }).find((c) => c.message.startsWith('settings:'))!.message;
+
+  it('shows the defaults', () => {
+    assert.match(settingsLine(tmp(), tmp()), /prompt scanning = block \(default\); failed-command wrapping = off; if redaction errors = withhold/);
+  });
+
+  it('the most specific settings file wins, then the environment', () => {
+    const home = tmp();
+    const cwd = tmp();
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(cwd, '.claude'));
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ env: { HUSHOUT_PROMPT_SCAN: 'off' } }));
+    writeFileSync(join(cwd, '.claude', 'settings.local.json'), JSON.stringify({ env: { HUSHOUT_PROMPT_SCAN: 'warn' } }));
+    assert.match(settingsLine(home, cwd, { HUSHOUT_PROMPT_SCAN: 'off', HUSHOUT_FAIL_OPEN: '1' }), /prompt scanning = warn;.*HUSHOUT_FAIL_OPEN=1/);
+  });
+});

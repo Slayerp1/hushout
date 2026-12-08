@@ -43,6 +43,15 @@ and that it must not write the markers back into files.
 file would be replaced by marker text. A `PreToolUse` hook on Write, Edit, MultiEdit and NotebookEdit checks whether a change would *add*
 markers to a file; if so, Claude Code asks you before writing. Markers already in the file (docs, tests) don't trigger it.
 
+**Prompts and `@`-attached files.** Tool hooks can't see what *you* send. A file attached with `@` (e.g. `@.env`) is added to the
+conversation without any tool call, so before 0.4.0 its secrets reached the model unredacted. A `UserPromptSubmit` hook now
+**blocks** a prompt that attaches a secret file (`.env*` except templates, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`,
+`~/.aws/credentials`, `~/.docker/config.json`, SSH private keys, `*.pem`/`*.key`…) or that contains a known secret value or format.
+The message tells you why and what to do instead (for a file: ask Claude to *read* it, so its output is redacted). Claude Code only
+lets this hook block or add context, not edit your prompt. A blocked prompt is never sent to the model (verified: zero model turns),
+but Claude Code may still keep it in local files such as the session transcript. Set `HUSHOUT_PROMPT_SCAN=warn` or `off` to change
+this (see [Configuration](#configuration)).
+
 ## Install
 
 Requires Node.js 22+ (on your `PATH`) and Claude Code.
@@ -68,8 +77,8 @@ hushout install            # adds the hook to ~/.claude/settings.json (all proje
 #     hushout install --local     (.claude/settings.local.json, just you, this project)
 ```
 
-It registers three hooks: `PostToolUse` (redacts), `PostToolUseFailure` (warns, see below) and `PreToolUse` on file-writing tools (the
-write-back guard). `install` is idempotent, keeps all your other settings and hooks, refuses to touch a settings file that isn't valid
+It registers four hooks: `PostToolUse` (redacts), `PostToolUseFailure` (warns, see below), `PreToolUse` on file-writing tools (the
+write-back guard) and `UserPromptSubmit` (prompt and `@`-file check). `install` is idempotent, keeps all your other settings and hooks, refuses to touch a settings file that isn't valid
 JSON, and saves a one-time `settings.json.hushout-backup`. Running it again after an upgrade adds any new hooks.
 
 New to hushout? [Try it safely in 10 minutes](docs/try-it.md) with a throwaway project and fake credentials.
@@ -99,6 +108,20 @@ hushout has no prompts of its own; it works on whatever Claude does. Typical ses
    scope settings stay readable.
 4. **"Summarise what this MCP tool / web page returned."** MCP and WebFetch results go through the same redaction (see
    "Verified behaviour").
+
+## Configuration
+
+hushout is configured with a few settings, set like any environment variable or, more conveniently, in the `env` block of a Claude
+Code settings file (`~/.claude/settings.json` for all projects, `.claude/settings.local.json` for one), e.g.
+`{ "env": { "HUSHOUT_PROMPT_SCAN": "warn" } }`. `hushout doctor` prints the effective values for the current directory.
+
+| Setting | Values | Default |
+|---|---|---|
+| `HUSHOUT_PROMPT_SCAN` | `block`: stop prompts with a secret or an `@`-attached secret file · `warn`: send them, tell the model not to repeat the values · `off` | `block` |
+| `HUSHOUT_WRAP_SECRET_COMMANDS` | `1`: experimental [failed-command protection](#failed-commands-experimental-option). Set by `hushout install --wrap-secret-commands`, which also adds the Bash hook it needs | off |
+| `HUSHOUT_FAIL_OPEN` | `1`: if redaction itself errors, pass the original output through instead of withholding it | off |
+
+Extra patterns and an ignore list are planned ([#12](https://github.com/Nivethan1/hushout/issues/12)).
 
 ## Other commands
 
@@ -189,7 +212,8 @@ credentials where an agent can read them. Know its limits:
   and analytics capture the original output.
 - **Transformed secrets** (hex, split across lines, partially printed, base64 of a value mixed with other text) are not detected unless
   they match a pattern. Exact known values are matched as-is and in the encodings listed above.
-- **Prompts are not scanned.** A secret you paste into the chat goes to the model.
+- **Prompts are checked, not cleaned.** A prompt with a recognised secret or an `@`-attached secret file is blocked. A secret hushout
+  doesn't recognise goes through, and a blocked prompt may remain in Claude Code's local files. Pasted images aren't checked.
 - **Secrets you never stored in `.env*` or the environment** are only caught if they match a known format.
 - **Version- and platform-dependent:** live sessions were run on Claude Code 2.1.337 and 2.1.339, **on Windows only**. The test
   suite runs on Windows, macOS and Linux, but nobody has yet run a live session on macOS or Linux; please

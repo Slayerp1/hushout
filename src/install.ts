@@ -54,6 +54,8 @@ export const EVENTS = {
   PostToolUse: { matcher: '*', timeout: 30 },
   PostToolUseFailure: { matcher: '*', timeout: 30 },
   PreToolUse: { matcher: 'Write|Edit|MultiEdit|NotebookEdit', timeout: 10 },
+  // No matcher: UserPromptSubmit doesn't support one.
+  UserPromptSubmit: { matcher: undefined, timeout: 10 },
 } as const;
 const EVENT_NAMES = Object.keys(EVENTS) as (keyof typeof EVENTS)[];
 

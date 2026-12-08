@@ -176,7 +176,7 @@ describe('install / uninstall', () => {
     assert.deepEqual(s.hooks.PreToolUse, [
       { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: '"node" "/y/hushout/dist/src/cli.js" hook', timeout: 10 }] },
     ]);
-    assert.equal(uninstall(path), 3);
+    assert.equal(uninstall(path), 4);
     const after = JSON.parse(readFileSync(path, 'utf8'));
     assert.deepEqual(after.hooks.PostToolUse, [{ matcher: 'Bash', hooks: [other] }]);
   });
