@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `huggingface-token` rule: Hugging Face access tokens (`hf_` and 34 letters) are redacted as `[REDACTED:huggingface-token]` (#2).
+
 ## [0.4.0]: 2026-12-08
 
 ### Security

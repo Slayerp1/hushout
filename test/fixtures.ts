@@ -15,6 +15,7 @@ export const FAKE = {
   slack: 'xo' + 'xb-' + '1234567890-' + mix(20),
   google: 'AI' + 'za' + mix(35),
   npm: 'np' + 'm_' + mix(36),
+  huggingface: 'h' + 'f_' + mix(34).replace(/[^A-Za-z]/g, 'q'),
   supabaseSecret: 'sb' + '_secret_' + mix(32),
   supabasePublishable: 'sb' + '_publishable_' + mix(32),
   jwt: 'ey' + 'JhbGciOiJIUzI1NiJ9.' + 'ey' + 'Jyb2xlIjoic2VydmljZV9yb2xlIn0.' + mix(43),

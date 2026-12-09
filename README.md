@@ -29,7 +29,7 @@ GITHUB_TOKEN=ghp_…                 →   GITHUB_TOKEN=[REDACTED:github-token]
    Their **JSON-escaped**, **URL-encoded** and **base64/base64url** forms are redacted too (base64 only for values of 8+ characters, so
    short strings can't match by chance). Other encodings (hex, base64 of a value combined with other text) are not covered.
 2. **Known credential formats:** PEM and PGP private keys (including a key cut off before its END line, e.g. `head -5 id_rsa`),
-   Anthropic, OpenAI, GitHub, GitLab, AWS, Stripe, Slack, Google, npm, Supabase secret keys, JWTs,
+   Anthropic, OpenAI, GitHub, GitLab, AWS, Stripe, Slack, Google, npm, Hugging Face access tokens, Supabase secret keys, JWTs,
    passwords in connection URLs, HTTP Basic credentials (`Authorization: Basic …`) and Docker `config.json` `auth` values (only when
    they decode to `user:password`), and `*_SECRET=`/`*_TOKEN=`-style assignments.
 

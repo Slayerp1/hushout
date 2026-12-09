@@ -40,6 +40,8 @@ export const RULES = [
     { id: 'google-api-key', re: /(?<s>\bAIza[0-9A-Za-z_-]{35})/dg },
     { id: 'gitlab-pat', re: /(?<s>\bglpat-[A-Za-z0-9_-]{20,})/dg },
     { id: 'npm-token', re: /(?<s>\bnpm_[A-Za-z0-9]{36})/dg },
+    // Hugging Face access token: hf_ and 34 letters (gitleaks huggingface-access-token).
+    { id: 'huggingface-token', re: /(?<s>\bhf_[A-Za-z]{34})(?![A-Za-z0-9_])/dg },
     { id: 'supabase-secret-key', re: /(?<s>\bsb_secret_[A-Za-z0-9_-]{20,})/dg },
     // JWTs: Supabase service_role keys are JWTs. Anon JWTs are public, but redacting them is harmless.
     // A lookbehind instead of \b: a match can only start at the beginning of a token run, so input like

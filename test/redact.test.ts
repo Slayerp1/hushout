@@ -21,6 +21,7 @@ describe('pattern rules', () => {
     ['slack-token', FAKE.slack, FAKE.slack],
     ['google-api-key', FAKE.google, FAKE.google],
     ['gitlab-pat', `token: ${FAKE.gitlab}`, FAKE.gitlab],
+    ['huggingface-token', `HF_TOKEN=${FAKE.huggingface}`, FAKE.huggingface],
     ['npm-token', `//registry.npmjs.org/:_authToken=${FAKE.npm}`, FAKE.npm],
     ['supabase-secret-key', FAKE.supabaseSecret, FAKE.supabaseSecret],
     ['jwt', `Authorization: Bearer ${FAKE.jwt}`, FAKE.jwt],
@@ -54,6 +55,11 @@ describe('false positives', () => {
   const benign = [
     'NODE_ENV=production',
     'glpat-short',
+    // Hugging Face: 33 or 35 letters, a digit in the body, or hf_ inside a longer word.
+    'hf_' + 'abcdefghijklmnopqrstuvwxyzabcdefg',
+    'hf_' + 'abcdefghijklmnopqrstuvwxyzabcdefghi',
+    'hf_' + 'abcdefghijklmnopqrstuvwxyzabcdef1h',
+    'leaf_' + 'abcdefghijklmnopqrstuvwxyzabcdefgh',
     'PORT=3000',
     'const password: string = getPassword()',
     'function getToken(): Promise<string> {',
